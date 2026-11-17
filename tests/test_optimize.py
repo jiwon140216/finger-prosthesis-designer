@@ -91,3 +91,26 @@ def test_coupler_adjustment_never_hurts():
     r = tolerance_sensitivity(d, cfg, sigma_mm=0.3, n=40, seed=3, adjust_range_mm=1.0)
     assert r["adjusted_within_tolerance_rate"] >= r["within_tolerance_rate"]
     assert r["adjusted_max_error_p95_deg"] <= r["max_error_p95_deg"] + 1e-9
+
+
+def test_percentile_with_assembly_failures_is_inf_not_nan():
+    """리뷰 지적: 조립 실패(inf)가 섞이면 보간 분위수가 nan 이 되던 문제."""
+    cfg = default_config()
+    # 기준 자세 근처에서 겨우 조립되는 설계 + 큰 공차 → 상당수 조립 실패
+    d = ATypeDesign.from_reference_pose((-1.95, -6.43), (-8.92, 3.33), (25.0, 0.0), 0, 0)
+    r = tolerance_sensitivity(d, cfg, sigma_mm=3.0, n=60, seed=1, adjust_range_mm=0.0)
+    assert r["assembly_rate"] < 0.95
+    assert not np.isnan(r["max_error_p95_deg"])
+    assert np.isinf(r["max_error_p95_deg"])
+
+
+@pytest.mark.slow
+def test_large_sigma_does_not_mark_feasible_family_as_rejected():
+    """리뷰 지적: 강건성 항 때문에 목적함수가 10 을 넘어도 제약을 만족하면 '실현 가능' 이어야 한다."""
+    cfg = quick(config_from_dict({"optimizer": {"tolerance_sigma_mm": 0.8}}))
+    res = optimize_a_type(cfg)
+    assert res.candidates
+    assert any(c.cost > INFEASIBLE_OFFSET for c in res.candidates)  # 이번 설정에선 실제로 10 초과
+    fams = {c.family for c in res.candidates}
+    assert all(res.family_status[f] == "제약 만족" for f in fams)
+    assert not ({c.family for c in res.rejected} & fams)

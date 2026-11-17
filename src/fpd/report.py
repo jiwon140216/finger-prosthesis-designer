@@ -17,9 +17,14 @@ from .optimize.type_a import FAMILY_LABELS, Candidate, OptimizationResult
 
 
 def _f(x, nd=2) -> str:
-    if x is None or (isinstance(x, float) and not math.isfinite(x)):
+    if x is None:
         return "-"
-    return f"{x:.{nd}f}"
+    x = float(x)
+    if math.isnan(x):
+        return "-"
+    if math.isinf(x):
+        return "∞ (조립 실패 포함)"
+    return f"{(round(x, nd) or 0.0):.{nd}f}"  # -0.00 방지
 
 
 def _json_safe(o):

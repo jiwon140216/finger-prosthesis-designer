@@ -37,6 +37,14 @@ def test_example_loads_and_matches_defaults():
         ({"target": {"mode": "spline"}}, "mode"),
         ({"design": {"min_transmission_deg": 95}}, "0~90"),
         ({"bogus": {}}, "최상위"),
+        # 리뷰 지적: 형식이 틀린 값은 traceback 이 아니라 입력 오류로
+        ({"motion": {"pip_min_deg": "0"}}, "숫자"),
+        ({"finger": 5}, "형태"),
+        ({"design": {"crank_x_range_frac": [1]}}, "두 값"),
+        ({"target": {"mode": "table", "table": [[0, 0, 1], [100, 60]]}}, "두 값"),
+        ({"optimizer": {"seed": -1}}, "seed"),
+        ({"optimizer": {"top_k": 2.5}}, "정수"),
+        (["finger"], "최상위"),
     ],
 )
 def test_invalid_inputs_are_rejected(raw, msg):
@@ -50,3 +58,15 @@ def test_target_ratio_and_table():
     cfg = config_from_dict({"target": {"mode": "table", "table": [[0, 0], [50, 20], [100, 70]]}})
     assert target_dip_deg(cfg.target, 25.0) == pytest.approx(10.0)
     assert target_dip_deg(cfg.target, 75.0) == pytest.approx(45.0)
+
+
+def test_bad_yaml_syntax_is_config_error(tmp_path):
+    p = tmp_path / "bad.yaml"
+    p.write_text("finger: [1, 2\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="YAML"):
+        load_config(p)
+
+
+def test_integer_values_accepted_for_float_fields():
+    cfg = config_from_dict({"finger": {"proximal_length": 40}, "motion": {"pip_max_deg": 90}})
+    assert cfg.finger.proximal_length == 40.0 and isinstance(cfg.finger.proximal_length, float)

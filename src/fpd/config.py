@@ -168,6 +168,8 @@ class OptimizerSettings:
     def validate(self) -> None:
         if self.n_samples < 5:
             raise ConfigError("optimizer.n_samples 는 5 이상이어야 합니다")
+        if self.seed < 0:
+            raise ConfigError("optimizer.seed 는 0 이상이어야 합니다")
         if self.top_k < 1 or self.starts_per_family < 1 or self.maxiter < 1 or self.popsize < 5:
             raise ConfigError("optimizer 설정값이 너무 작습니다")
         if self.robustness_weight < 0 or any(w < 0 for w in self.alt_robustness_weights):
@@ -213,23 +215,75 @@ _SECTIONS = {
 }
 
 
-def _build(cls, data: dict[str, Any] | None, section: str):
-    data = dict(data or {})
-    known = {f.name for f in fields(cls)}
-    unknown = set(data) - known
+_PAIR_FIELDS = ("crank_x_range_frac", "rocker_x_range_frac")
+
+
+def _number(value, where: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ConfigError(f"{where} 는 숫자여야 합니다 (현재 {value!r})")
+    v = float(value)
+    if not math.isfinite(v):
+        raise ConfigError(f"{where} 가 유한한 숫자가 아닙니다 (현재 {value!r})")
+    return v
+
+
+def _coerce(section: str, name: str, default, value):
+    where = f"{section}.{name}"
+    if name == "table":
+        if value is None:
+            return ()
+        if not isinstance(value, (list, tuple)):
+            raise ConfigError(f"{where} 는 [[PIP, DIP], ...] 목록이어야 합니다")
+        rows = []
+        for row in value:
+            if not isinstance(row, (list, tuple)) or len(row) != 2:
+                raise ConfigError(f"{where} 의 각 줄은 [PIP, DIP] 두 값이어야 합니다 (현재 {row!r})")
+            rows.append((_number(row[0], where), _number(row[1], where)))
+        return tuple(rows)
+    if name in _PAIR_FIELDS:
+        if not isinstance(value, (list, tuple)) or len(value) != 2:
+            raise ConfigError(f"{where} 는 [최솟값, 최댓값] 두 값이어야 합니다 (현재 {value!r})")
+        return (_number(value[0], where), _number(value[1], where))
+    if isinstance(default, tuple):
+        if not isinstance(value, (list, tuple)):
+            raise ConfigError(f"{where} 는 목록이어야 합니다 (현재 {value!r})")
+        return tuple(_number(v, where) for v in value)
+    if isinstance(default, bool):
+        if not isinstance(value, bool):
+            raise ConfigError(f"{where} 는 true/false 여야 합니다 (현재 {value!r})")
+        return value
+    if isinstance(default, int):
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ConfigError(f"{where} 는 정수여야 합니다 (현재 {value!r})")
+        return value
+    if isinstance(default, float):
+        return _number(value, where)
+    if isinstance(default, str):
+        if not isinstance(value, str):
+            raise ConfigError(f"{where} 는 문자열이어야 합니다 (현재 {value!r})")
+        return value
+    return value
+
+
+def _build(cls, data, section: str):
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        raise ConfigError(f"[{section}] 항목은 '이름: 값' 형태여야 합니다 (현재 {type(data).__name__})")
+    known = {f.name: f for f in fields(cls)}
+    unknown = set(data) - set(known)
     if unknown:
         raise ConfigError(f"[{section}] 알 수 없는 항목: {sorted(unknown)}. 가능한 항목: {sorted(known)}")
-    for key in ("table",):
-        if key in data and data[key] is not None:
-            data[key] = tuple(tuple(float(v) for v in row) for row in data[key])
-    for key in ("crank_x_range_frac", "rocker_x_range_frac", "alt_robustness_weights"):
-        if key in data:
-            data[key] = tuple(float(v) for v in data[key])
-    return cls(**data)
+    kwargs = {name: _coerce(section, name, known[name].default, value) for name, value in data.items()}
+    return cls(**kwargs)
 
 
 def config_from_dict(raw: dict[str, Any]) -> ATypeConfig:
-    raw = dict(raw or {})
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, dict):
+        raise ConfigError("설정 최상위는 '항목: 값' 형태(dict)여야 합니다")
+    raw = dict(raw)
     raw.pop("units", None)  # 문서화용 항목
     unknown = set(raw) - set(_SECTIONS)
     if unknown:
@@ -239,10 +293,13 @@ def config_from_dict(raw: dict[str, Any]) -> ATypeConfig:
 
 
 def load_config(path: str | Path) -> ATypeConfig:
-    with open(path, encoding="utf-8") as fh:
-        raw = yaml.safe_load(fh) or {}
-    if not isinstance(raw, dict):
-        raise ConfigError(f"{path}: YAML 최상위는 사전(dict) 이어야 합니다")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            raw = yaml.safe_load(fh)
+    except yaml.YAMLError as e:
+        raise ConfigError(f"{path}: YAML 문법 오류 — {e}") from e
+    except UnicodeDecodeError as e:
+        raise ConfigError(f"{path}: UTF-8 텍스트 파일이 아닙니다") from e
     return config_from_dict(raw)
 
 

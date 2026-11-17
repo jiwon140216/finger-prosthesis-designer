@@ -22,6 +22,20 @@ def test_bad_config_returns_error(tmp_path, capsys):
     assert "입력 오류" in capsys.readouterr().err
 
 
+def test_malformed_yaml_returns_error(tmp_path, capsys):
+    p = tmp_path / "bad.yaml"
+    p.write_text("motion:\n  pip_min_deg: '0'\n", encoding="utf-8")
+    assert main(["a-type", str(p), "--out", str(tmp_path / "o")]) == 1
+    assert "입력 오류" in capsys.readouterr().err
+    p.write_text("finger: [1, 2\n", encoding="utf-8")
+    assert main(["a-type", str(p), "--out", str(tmp_path / "o")]) == 1
+
+
+def test_missing_config_file(tmp_path, capsys):
+    assert main(["a-type", str(tmp_path / "없음.yaml"), "--out", str(tmp_path / "o")]) == 1
+    assert "찾을 수 없습니다" in capsys.readouterr().err
+
+
 @pytest.mark.slow
 def test_a_type_quick_run_writes_outputs(tmp_path):
     cfg = tmp_path / "a.yaml"

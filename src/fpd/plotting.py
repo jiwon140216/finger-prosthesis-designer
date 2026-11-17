@@ -13,7 +13,7 @@ import numpy as np
 
 from .config import ATypeConfig
 from .geometry import rotate
-from .kinematics.type_a import ATypeEvaluation, tip_position_P
+from .kinematics.type_a import ATypeEvaluation, capsule_radii, tip_position_P
 from .optimize.type_a import Candidate
 
 # 범주형 색 (dataviz 기본 팔레트 1~3번, 고정 순서) — 1안·2안·3안
@@ -102,7 +102,7 @@ def plot_summary(cfg: ATypeConfig, cands: list[Candidate], path: Path) -> Path:
     ax.legend(loc="lower left")
 
     ax = axs[1, 1]
-    _draw_finger_static(ax, cfg, cands[0].evaluation if cands else None, alpha=0.5)
+    _draw_proximal(ax, cfg)
     if cands:
         ev0 = cands[0].evaluation
         tgt = tip_position_P(cfg.finger, ev0.design.dip_pivot, ev0.motion.pip_deg, ev0.target_dip_deg)
@@ -137,7 +137,6 @@ def _pose_geometry(cfg: ATypeConfig, ev: ATypeEvaluation, i: int) -> dict:
     f = cfg.finger
     m = ev.motion
     pip = np.radians(m.pip_deg[i])
-    o4 = np.asarray(ev.design.dip_pivot, float)
     return {
         "mcp": np.array([-f.proximal_length, 0.0]),
         "o2": np.zeros(2),
@@ -146,25 +145,34 @@ def _pose_geometry(cfg: ATypeConfig, ev: ATypeEvaluation, i: int) -> dict:
         "tip": m.tip_P[i],
         "a": m.crank_pin_P[i],
         "b": m.rocker_pin_P[i],
-        "o4_m": o4,
     }
 
 
-def _draw_finger_static(ax, cfg: ATypeConfig, ev: ATypeEvaluation | None, alpha=1.0):
-    f = cfg.finger
-    ax.fill(*_capsule([-f.proximal_length, 0], [0, 0], f.proximal_height / 2).T, color=FINGER_FILL, ec=FINGER_EDGE, lw=1, alpha=alpha, zorder=0)
+def _draw_proximal(ax, cfg: ATypeConfig):
+    r_body, _, _ = capsule_radii(cfg, with_shell=False)
+    r_env, _, _ = capsule_radii(cfg, with_shell=True)
+    p, q = [-cfg.finger.proximal_length, 0], [0, 0]
+    ax.fill(*_capsule(p, q, r_body).T, color=FINGER_FILL, ec=FINGER_EDGE, lw=1, alpha=0.5, zorder=0)
+    ax.plot(*_capsule(p, q, r_env).T, color=FINGER_EDGE, lw=0.8, ls="--", zorder=0)
     ax.plot([0], [0], "o", color=INK_2, ms=4, zorder=1)
 
 
 def draw_pose(ax, cfg: ATypeConfig, ev: ATypeEvaluation, i: int, color: str, ghost: bool = False):
-    """한 자세의 손가락 외곽(캡슐)과 링크를 그린다."""
-    f = cfg.finger
+    """한 자세의 손가락(캡슐, 채움)·외곽 검사 경계(점선)와 링크를 그린다.
+
+    캡슐 반지름은 제약 검사(kinematics.type_a.capsule_radii)와 같은 값을 쓴다.
+    채움 = 손가락/의수 몸체(높이/2), 점선 = 링크가 넘으면 안 되는 외곽(+ 껍데기 두께).
+    """
     g = _pose_geometry(cfg, ev, i)
     a_fill = 0.25 if ghost else 1.0
     a_line = 0.35 if ghost else 1.0
-    ax.fill(*_capsule(g["mcp"], g["o2"], f.proximal_height / 2).T, color=FINGER_FILL, ec=FINGER_EDGE, lw=1, alpha=a_fill, zorder=0)
-    ax.fill(*_capsule(g["o2"], g["o4"], f.middle_height / 2).T, color=FINGER_FILL, ec=FINGER_EDGE, lw=1, alpha=a_fill, zorder=0)
-    ax.fill(*_capsule(g["o4"], g["tip"], f.dip_height / 2).T, color=FINGER_FILL, ec=FINGER_EDGE, lw=1, alpha=a_fill, zorder=0)
+    body = capsule_radii(cfg, with_shell=False)
+    env = capsule_radii(cfg, with_shell=True)
+    segs = [(g["mcp"], g["o2"]), (g["o2"], g["o4"]), (g["o4"], g["tip"])]
+    for (p, q), rb, re in zip(segs, body, env):
+        ax.fill(*_capsule(p, q, rb).T, color=FINGER_FILL, ec=FINGER_EDGE, lw=1, alpha=a_fill, zorder=0)
+        if not ghost:
+            ax.plot(*_capsule(p, q, re).T, color=FINGER_EDGE, lw=0.8, ls="--", zorder=0)
     if not ghost:
         ax.plot(*np.c_[g["o2"], g["stump_end"]], color=FINGER_EDGE, lw=1, ls=":", zorder=1)
     ax.plot(*np.c_[g["o2"], g["a"]], color=INK_2, lw=2.5, alpha=a_line, solid_capstyle="round", zorder=2)
@@ -198,7 +206,7 @@ def plot_linkage_poses(cfg: ATypeConfig, cand: Candidate, path: Path, n_poses: i
     for i in (idx[0], idx[-1]):
         g = _pose_geometry(cfg, ev, i)
         ax.annotate(
-            f"PIP {ev.motion.pip_deg[i]:.0f}° / DIP {ev.motion.dip_deg[i]:.1f}°",
+            f"PIP {ev.motion.pip_deg[i]:.0f}° / DIP {(round(float(ev.motion.dip_deg[i]), 1) or 0.0):.1f}°",
             g["tip"],
             textcoords="offset points",
             xytext=(6, 6),

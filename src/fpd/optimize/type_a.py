@@ -57,6 +57,7 @@ PENALTY_WEIGHTS = {
 }
 INFEASIBLE_OFFSET = 10.0
 ASSEMBLY_FAIL_BASE = 1000.0
+FINE_SAMPLES = 201  # 최종 평가·보고·공차 해석에 쓰는 PIP 샘플 수
 
 # (크랭크 A 쪽, 로커 B 쪽)
 FAMILIES: dict[str, tuple[str, str]] = {
@@ -120,7 +121,7 @@ class _Problem:
         motion = simulate(d, self.cfg.finger, self.pip_samples)
         if not np.all(motion.valid):
             return assembly_fail_cost(motion)
-        ev = evaluate(d, self.cfg, self.pip_samples, n_coupler_points=7, motion=motion)
+        ev = evaluate(d, self.cfg, self.pip_samples, n_coupler_points=7, motion=motion, compute_tip_error=False)
         return cost_from_evaluation(ev, self.robustness_weight, self.cfg.optimizer.tolerance_sigma_mm)
 
 
@@ -133,10 +134,13 @@ def family_bounds(cfg: ATypeConfig, family: str) -> list[tuple[float, float]]:
     r_ring = f.proximal_height / 2.0 + lim.shell_margin_mm
     r_tip = f.dip_height / 2.0 + lim.shell_margin_mm
     xa = (lim.crank_x_range_frac[0] * f.proximal_length, lim.crank_x_range_frac[1] * f.proximal_length)
+    # 로커 핀 x: 음수 쪽(DIP 보다 몸쪽)은 실제 DIP 힌지까지 거리, 양수 쪽은 끝마디 길이에 비례.
+    # 링크는 소켓 '옆면' 바깥에 붙는다고 가정하므로, 측면 투영에서 잔존부와 겹치는 것은 간섭이 아니다.
+    (dip_x, _), _ = dip_pivot_position(f, lim.dip_end_clearance_mm)
     lo_b, hi_b = lim.rocker_x_range_frac
     xb = (
-        lo_b * (f.middle_length if lo_b < 0 else f.distal_length),
-        hi_b * (f.distal_length if hi_b > 0 else f.middle_length),
+        lo_b * (dip_x if lo_b < 0 else f.distal_length),
+        hi_b * (f.distal_length if hi_b > 0 else dip_x),
     )
     ya = (0.0, r_ring) if side_a == "dorsal" else (-r_ring, 0.0)
     yb = (0.0, r_tip) if side_b == "dorsal" else (-r_tip, 0.0)
@@ -204,7 +208,7 @@ def tolerance_sensitivity(
     (턴버클·장공·여러 구멍 등). 핀-구멍 유격(백래시)과 링크 탄성 변형은 포함하지 않는다.
     """
     rng = np.random.default_rng(seed)
-    pip = np.linspace(cfg.motion.pip_min_deg, cfg.motion.pip_max_deg, 41)
+    pip = np.linspace(cfg.motion.pip_min_deg, cfg.motion.pip_max_deg, FINE_SAMPLES)  # 공칭 평가와 같은 격자
     target = target_dip_deg(cfg.target, pip)
     tol = cfg.target.tolerance_deg
     raw = np.full(n, np.inf)
@@ -224,7 +228,8 @@ def tolerance_sensitivity(
             adj[i] = raw[i]
 
     def pct(a, q):
-        return float(np.percentile(a, q))  # inf(조립 실패) 도 그대로 상위 분위에 반영
+        # 보간 없는 경험적 분위수: 조립 실패(inf)가 많으면 결과도 inf (보간하면 inf−inf=nan 이 됨)
+        return float(np.percentile(a, q, method="inverted_cdf"))
 
     return {
         "sigma_mm": sigma_mm,
@@ -293,6 +298,8 @@ def optimize_a_type(cfg: ATypeConfig, progress=None) -> OptimizationResult:
     raw: list[tuple[str, str, np.ndarray]] = []  # (family, mode, x)
     family_status: dict[str, str] = {}
 
+    fine = np.linspace(cfg.motion.pip_min_deg, cfg.motion.pip_max_deg, FINE_SAMPLES)
+
     # 1) 설계군별 전역 탐색 (기본 가중치)
     for fi, fam in enumerate(FAMILIES):
         bounds = family_bounds(cfg, fam)
@@ -304,8 +311,12 @@ def optimize_a_type(cfg: ATypeConfig, progress=None) -> OptimizationResult:
             raw.append((fam, "균형", x))
             if fval < best_f:
                 best_x, best_f = x, fval
-        feasible = best_f < INFEASIBLE_OFFSET
-        family_status[fam] = "제약 만족" if feasible else "제약을 만족하는 안 없음"
+        # 실현 가능 여부는 목적함수 값이 아니라 촘촘한 격자에서 제약을 직접 확인해 판정한다
+        # (강건성 항 때문에 제약을 만족해도 목적함수가 INFEASIBLE_OFFSET 보다 클 수 있음).
+        try:
+            feasible = evaluate(base.design(best_x), cfg, fine, compute_tip_error=False).feasible
+        except ValueError:
+            feasible = False
 
         # 2) 제약을 만족한 군은 다른 가중치로 다시 탐색 → 정확도/강건성 대안
         if feasible:
@@ -321,7 +332,6 @@ def optimize_a_type(cfg: ATypeConfig, progress=None) -> OptimizationResult:
     n_eval += base.n_eval
 
     # 3) 촘촘한 샘플로 재평가 → 기본 목적함수로 정렬 → 중복 제거 → 상위 k
-    fine = np.linspace(cfg.motion.pip_min_deg, cfg.motion.pip_max_deg, 201)
     scored: list[Candidate] = []
     for fam, mode, x in raw:
         try:
@@ -338,12 +348,16 @@ def optimize_a_type(cfg: ATypeConfig, progress=None) -> OptimizationResult:
             break
         if c.feasible and all(np.max(np.abs(c.x - p.x)) > opt.dedupe_mm for p in cands):
             cands.append(c)
+    # 설계군 상태와 '제약을 못 맞춘 군' 목록은 최종(촘촘한) 평가 기준으로 정한다
     rejected: list[Candidate] = []
-    for fam, status in family_status.items():
-        if status != "제약 만족":
-            best = next((c for c in scored if c.family == fam), None)
-            if best is not None:
-                rejected.append(best)
+    for fam in FAMILIES:
+        mine = [c for c in scored if c.family == fam]
+        if any(c.feasible for c in mine):
+            family_status[fam] = "제약 만족"
+        else:
+            family_status[fam] = "제약을 만족하는 안 없음"
+            if mine:
+                rejected.append(mine[0])  # scored 는 비용순 정렬
 
     for i, c in enumerate(cands, start=1):
         c.rank = i

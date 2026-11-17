@@ -30,7 +30,7 @@ D 프레임 (원위): 원점 = DIP 힌지 중심, +x = 손끝 방향. 의수 끝
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -275,7 +275,6 @@ class ATypeEvaluation:
     max_sensitivity_deg_per_mm: float  # 제작 오차 민감도 max 1/(c·sin μ) [deg/mm]
     violations: dict[str, float]
     tolerance_deg: float
-    warnings: list[str] = field(default_factory=list)
 
     @property
     def feasible(self) -> bool:
@@ -286,8 +285,10 @@ class ATypeEvaluation:
         return bool(np.isfinite(self.max_abs_error_deg) and self.max_abs_error_deg <= self.tolerance_deg)
 
 
-def _capsule_radii(cfg: ATypeConfig) -> tuple[float, float, float]:
-    f, m = cfg.finger, cfg.design.shell_margin_mm
+def capsule_radii(cfg: ATypeConfig, with_shell: bool = True) -> tuple[float, float, float]:
+    """근위·중간·끝마디 캡슐 반지름 [mm]. with_shell=True 면 외곽 검사용(껍데기 두께 포함)."""
+    f = cfg.finger
+    m = cfg.design.shell_margin_mm if with_shell else 0.0
     r_prox = max(f.proximal_height, f.pip_height) / 2.0 + m
     r_mid = f.middle_height / 2.0 + m
     r_dist = f.dip_height / 2.0 + m
@@ -300,6 +301,7 @@ def evaluate(
     pip_deg=None,
     n_coupler_points: int = 11,
     motion: ATypeMotion | None = None,
+    compute_tip_error: bool = True,
 ) -> ATypeEvaluation:
     """설계안 하나를 PIP 운동 범위 전체에서 평가한다 (motion 을 주면 재계산하지 않음)."""
     f, lim = cfg.finger, cfg.design
@@ -326,9 +328,11 @@ def evaluate(
         # |δθ4| ≈ δ / (c·sin μ). 루프 구속식 |B−A|² = b² 를 θ4 로 미분해 얻는다.
         sin_mu = np.sin(np.radians(motion.transmission_deg[valid]))
         sens = float(np.degrees(np.max(1.0 / (design.c * np.maximum(sin_mu, 1e-9)))))
-        tip_target = tip_position_P(f, design.dip_pivot, pip_deg, target)
-        tip_err = norm(motion.tip_P - tip_target)
-        max_tip = float(np.nanmax(tip_err))
+        if compute_tip_error:  # 최적화 중에는 목적함수에 안 쓰므로 생략 (속도)
+            tip_target = tip_position_P(f, design.dip_pivot, pip_deg, target)
+            max_tip = float(np.nanmax(norm(motion.tip_P - tip_target)))
+        else:
+            max_tip = float("nan")
 
         v["transmission_deg"] = max(0.0, lim.min_transmission_deg - mu_min)
         dip_v = motion.dip_deg[valid]
@@ -347,7 +351,7 @@ def evaluate(
         b_m = motion.rocker_pin_M[valid]
         t = np.linspace(0.0, 1.0, n_coupler_points)
         pts = a_m[:, None, :] + t[None, :, None] * (b_m - a_m)[:, None, :]  # (n, k, 2)
-        r_prox, r_mid, r_dist = _capsule_radii(cfg)
+        r_prox, r_mid, r_dist = capsule_radii(cfg)
         d_prox = point_segment_distance(pts, o2, prox_end[:, None, :]) - r_prox
         d_mid = point_segment_distance(pts, o2, o4) - r_mid
         d_dist = point_segment_distance(pts, o4, dist_end[:, None, :]) - r_dist
