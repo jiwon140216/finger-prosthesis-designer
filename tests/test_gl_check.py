@@ -19,7 +19,7 @@ def qapp():
     return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 
-def _probe(monkeypatch, test: str, modes=("auto", "software"), timeout="5"):
+def _probe(monkeypatch, test: str, modes=("auto", "desktop"), timeout="5"):
     monkeypatch.setenv("FPD_GL_PROBE_TEST", test)
     monkeypatch.setattr(GC, "PROBE_TIMEOUT_S", float(timeout))
     return GC.GlProbe(modes=modes)
@@ -37,7 +37,7 @@ def test_probe_crash_falls_back_after_both_modes(qapp, monkeypatch):
     p.finished.connect(got.append)
     r = p.wait()
     assert not r.ok
-    assert [a["mode"] for a in r.attempts] == ["auto", "software"]  # 소프트웨어 OpenGL 로 한 번 더 시도
+    assert [a["mode"] for a in r.attempts] == ["auto", "desktop"]  # 그래픽 카드 OpenGL 강제로 한 번 더 시도
     assert all(a["code"] == 7 for a in r.attempts)
     assert "비정상 종료" in r.reason and "정지 그림" in r.summary()
     assert got and got[0] is r  # 끝났다는 신호가 한 번 나감

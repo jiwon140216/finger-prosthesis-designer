@@ -7,12 +7,14 @@
   그래서 본 창과 같은 순서(창 표시 → QtInteractor → 구 하나 그리기 → 화면 읽기)를 자식 프로세스에서 먼저 해 보고,
   성공했을 때만 본 창에서 3D 를 켠다.
 
-시험 순서 (Windows): (1) Qt 가 고른 OpenGL 그대로 → 실패하면 (2) Qt 에 들어 있는 소프트웨어 OpenGL
-(opengl32sw.dll, Mesa llvmpipe. 느리지만 그래픽 드라이버와 무관) → 둘 다 실패하면 matplotlib 정지 그림.
+시험 순서 (Windows): (1) Qt 가 고른 OpenGL 그대로 → 실패하면 (2) 그래픽 카드 OpenGL 강제(QT_OPENGL=desktop.
+Qt 의 그래픽 카드 차단 목록에 걸렸지만 실제로는 OpenGL 3.2 이상인 PC 대비) → 둘 다 실패하면 matplotlib 정지 그림.
 
-(2) 를 쓰려면 VTK 도 Qt 와 같은 OpenGL DLL 에서 함수를 가져와야 한다. pyvistaqt 0.13 은 Windows 에서 이 연결을
-하지 않아(리눅스용 libGL.so.1 만 시도) VTK 가 시스템 opengl32.dll 을 쓰게 되므로, install_symbol_loader_fix() 로
-Qt 가 실제로 쓰는 DLL 의 wglGetProcAddress 를 VTK 에 넘겨 준다.
+Qt 는 그래픽 카드 OpenGL 을 못 쓰는 PC 에서 소프트웨어 OpenGL(opengl32sw.dll)로 넘어간다. PySide6 에 들어 있는 것은
+Mesa 11.2 (OpenGL 3.0) 라 VTK 가 못 쓰므로, 실행파일 빌드 때 최신 Mesa llvmpipe(OpenGL 4.5)로 바꿔 넣는다
+(build-windows.yml). 이때 VTK 도 Qt 와 같은 DLL 에서 OpenGL 함수를 가져와야 하는데, pyvistaqt 0.13 은 Windows 에서
+이 연결을 하지 않아(리눅스용 libGL.so.1 만 시도) VTK 가 시스템 opengl32.dll 을 쓰게 된다 → 서로 다른 OpenGL 이
+섞여 죽는다. install_symbol_loader_fix() 가 Qt 가 실제로 쓰는 DLL 의 wglGetProcAddress 를 VTK 에 넘겨 준다.
 """
 
 from __future__ import annotations
@@ -29,7 +31,7 @@ from pathlib import Path
 from PySide6.QtCore import QCoreApplication, QObject, QProcess, QProcessEnvironment, QTimer, Signal
 
 MIN_GL = (3, 2)
-MODE_NAMES = {"auto": "그래픽 카드 OpenGL", "software": "소프트웨어 OpenGL"}
+MODE_NAMES = {"auto": "기본 OpenGL", "desktop": "그래픽 카드 OpenGL 강제"}
 PROBE_TIMEOUT_S = float(os.environ.get("FPD_GL_PROBE_TIMEOUT", "90"))  # 시험용으로 줄일 수 있게
 _ACCESS_VIOLATION = 0xC0000005
 
@@ -54,35 +56,39 @@ def surface_format():
     return fmt
 
 
-def prepare_process(software: bool = False) -> None:
-    """QApplication 을 만들기 전에 부른다. GL 형식은 최상위 창을 만들기 전에 정해야 한다 (pyvistaqt 주의사항 2)."""
+def prepare_process(mode: str = "auto") -> None:
+    """QApplication 을 만들기 전에 부른다. GL 형식은 최상위 창을 만들기 전에 정해야 한다 (pyvistaqt 주의사항 2).
+    mode: "auto" (Qt 가 고름) 또는 "desktop" (그래픽 카드 OpenGL 강제)."""
     from PySide6.QtGui import QSurfaceFormat
 
     os.environ.setdefault("QT_API", "pyside6")
-    if software:
-        os.environ["QT_OPENGL"] = "software"
+    # 소프트웨어 OpenGL(Mesa)을 쓰게 될 때 llvmpipe 로 고정 (d3d12 경유는 dxil.dll 등이 더 필요하고 PC 마다 다름)
+    os.environ.setdefault("GALLIUM_DRIVER", "llvmpipe")
+    if mode != "auto":
+        os.environ["QT_OPENGL"] = mode
     QSurfaceFormat.setDefaultFormat(surface_format())
 
 
-def _module_of(addr: int) -> tuple[int, str]:
-    """Windows: 함수 주소가 들어 있는 DLL (핸들, 경로)."""
-    if sys.platform != "win32" or not addr:
+def qt_gl_module() -> tuple[int, str]:
+    """Windows: Qt 가 쓰는 OpenGL DLL (핸들, 경로). Qt 는 소프트웨어 OpenGL 을 고를 때만 opengl32sw.dll 을 읽으므로
+    그것이 있으면 그것, 없으면 opengl32.dll."""
+    if sys.platform != "win32":
         return 0, ""
     import ctypes
     from ctypes import wintypes
 
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    k32.GetModuleHandleExW.argtypes = [wintypes.DWORD, ctypes.c_void_p, ctypes.POINTER(wintypes.HMODULE)]
-    k32.GetModuleHandleExW.restype = wintypes.BOOL
+    k32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+    k32.GetModuleHandleW.restype = wintypes.HMODULE
     k32.GetModuleFileNameW.argtypes = [wintypes.HMODULE, wintypes.LPWSTR, wintypes.DWORD]
     k32.GetModuleFileNameW.restype = wintypes.DWORD
-    h = wintypes.HMODULE()
-    # FROM_ADDRESS(4) | UNCHANGED_REFCOUNT(2)
-    if not k32.GetModuleHandleExW(0x4 | 0x2, ctypes.c_void_p(addr), ctypes.byref(h)) or not h.value:
-        return 0, ""
-    buf = ctypes.create_unicode_buffer(1024)
-    k32.GetModuleFileNameW(h, buf, 1024)
-    return int(h.value), buf.value
+    for name in ("opengl32sw.dll", "opengl32.dll"):
+        h = k32.GetModuleHandleW(name)
+        if h:
+            buf = ctypes.create_unicode_buffer(1024)
+            k32.GetModuleFileNameW(h, buf, 1024)
+            return int(h), buf.value
+    return 0, ""
 
 
 def _proc_address(module: int, name: bytes) -> int:
@@ -122,8 +128,7 @@ def qt_gl_info() -> dict:
             info["gl_version"] = f.glGetString(0x1F02)
         except Exception as e:  # noqa: BLE001
             info["strings_error"] = f"{e.__class__.__name__}: {e}"
-        _, path = _module_of(int(ctx.getProcAddress(b"glGetString") or 0))
-        info["module"] = path
+        info["module"] = qt_gl_module()[1]
         ctx.doneCurrent()
         return info
     finally:
@@ -157,9 +162,7 @@ def install_symbol_loader_fix() -> None:
     def _set_symbol_loader(self, rw):
         orig(self, rw)
         try:
-            ctx = self.context()
-            addr = int(ctx.getProcAddress(b"glGetString") or 0) if ctx is not None else 0
-            h, path = _module_of(addr)
+            h, path = qt_gl_module()
             if h and Path(path).name.lower() != "opengl32.dll":
                 gpa = _proc_address(h, b"wglGetProcAddress")
                 if gpa:
@@ -203,7 +206,7 @@ def child_main(argv: list[str]) -> int:
     sys.stderr = log
     faulthandler.enable(file=log)
     _no_crash_dialog()
-    res: dict = {"ok": False, "mode": "software" if os.environ.get("QT_OPENGL") == "software" else "auto", "stage": "start"}
+    res: dict = {"ok": False, "mode": os.environ.get("FPD_GL_MODE", "auto"), "stage": "start"}
 
     def save(**kw):
         res.update(kw)
@@ -234,7 +237,7 @@ def _child(save, res) -> int:
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QApplication, QLabel, QMainWindow, QVBoxLayout, QWidget
 
-    prepare_process(software=res["mode"] == "software")
+    prepare_process(res["mode"])
     app = QApplication([sys.argv[0]])
     save(stage="qt_context")
     info = qt_gl_info()
@@ -301,7 +304,7 @@ class GlResult:
         if self.ok:
             i = self.info
             v = ".".join(str(x) for x in i.get("version", []))
-            soft = " · 소프트웨어 OpenGL(느림)" if self.mode == "software" else ""
+            soft = " · 소프트웨어 OpenGL(느림)" if "opengl32sw" in str(i.get("module", "")).lower() else ""
             return f"3D 화면 사용: OpenGL {v} {i.get('renderer', '')}{soft}".strip()
         return f"3D 화면 못 씀 → 정지 그림 ({self.reason})"
 
@@ -330,7 +333,7 @@ class GlProbe(QObject):
 
     def __init__(self, modes: tuple[str, ...] | None = None, parent=None):
         super().__init__(parent)
-        self.modes = modes or (("auto", "software") if sys.platform == "win32" else ("auto",))
+        self.modes = modes or (("auto", "desktop") if sys.platform == "win32" else ("auto",))
         self.result: GlResult | None = None
         self._attempts: list[dict] = []
         self._proc = None
@@ -359,8 +362,9 @@ class GlProbe(QObject):
         proc = QProcess(self)
         env = QProcessEnvironment.systemEnvironment()
         env.remove("FPD_SMOKE_EXIT")
-        if self._mode == "software":
-            env.insert("QT_OPENGL", "software")
+        env.insert("FPD_GL_MODE", self._mode)
+        if self._mode != "auto":
+            env.insert("QT_OPENGL", self._mode)
         proc.setProcessEnvironment(env)
         proc.setStandardOutputFile(QProcess.nullDevice())
         proc.setStandardErrorFile(QProcess.nullDevice())
@@ -458,8 +462,8 @@ def ensure_ready() -> tuple[bool, str]:
     if not res.ok:
         _READY = (False, res.reason)
         return _READY
-    if res.mode == "software":
-        os.environ["QT_OPENGL"] = "software"  # Qt 는 첫 OpenGL 컨텍스트를 만들 때 이 값을 읽는다
+    if res.mode != "auto":
+        os.environ["QT_OPENGL"] = res.mode  # Qt 는 첫 OpenGL 컨텍스트를 만들 때 이 값을 읽는다
     info = qt_gl_info()
     why = gl_too_old(info)
     child_mod = Path(res.info.get("module") or "").name.lower()

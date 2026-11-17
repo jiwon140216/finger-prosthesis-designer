@@ -47,6 +47,26 @@ jobs:
           python -m pip install -r packaging/requirements-build.txt
           python -m pip install -e . --no-deps
 
+      - name: Bundle current Mesa llvmpipe (OpenGL 4.5) as Qt software OpenGL
+        # PySide6 에 든 opengl32sw.dll 은 Mesa 11.2 (OpenGL 3.0) 라 VTK(3.2 이상)가 못 쓴다.
+        # 그래픽 드라이버가 없는 PC(이 빌드 서버 포함)에서도 3D 화면이 나오게 최신 Mesa 로 바꾼다.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force reports | Out-Null
+          $rel = gh release view --repo pal1000/mesa-dist-win --json tagName,assets | ConvertFrom-Json
+          $asset = $rel.assets | Where-Object { $_.name -like "*release-msvc.7z" } | Select-Object -First 1
+          gh release download $rel.tagName --repo pal1000/mesa-dist-win --pattern $asset.name --dir mesa
+          if ($LASTEXITCODE -ne 0) { throw "Mesa 다운로드 실패" }
+          7z x "mesa\$($asset.name)" -omesa\x | Out-Null
+          Get-ChildItem mesa\x\x64 -Filter *.dll | ForEach-Object { "  $($_.Name) $([math]::Round($_.Length / 1MB, 1)) MB" }
+          $qt = python -c "import PySide6, os; print(os.path.dirname(PySide6.__file__))"
+          Copy-Item mesa\x\x64\opengl32.dll "$qt\opengl32sw.dll" -Force
+          foreach ($n in "libgallium_wgl.dll", "libglapi.dll") { if (Test-Path "mesa\x\x64\$n") { Copy-Item "mesa\x\x64\$n" $qt -Force } }
+          $info = "Mesa $($rel.tagName) ($($asset.name)); opengl32sw.dll SHA256 $((Get-FileHash "$qt\opengl32sw.dll" -Algorithm SHA256).Hash)"
+          (Get-Content packaging\mesa_license.txt -Raw) + $info | Set-Content "$qt\MESA_LICENSE.txt" -Encoding utf8
+          "mesa: $info" | Tee-Object -Append reports\timings.txt
+
       - name: Self-test from source
         run: |
           fpd selftest --out reports\selftest_source
@@ -75,42 +95,16 @@ jobs:
           if (!(Test-Path $env:FPD_SMOKE_EXIT)) { throw "창이 뜨지 않았습니다 (exit=$($p.ExitCode))" }
           $shown = [double]((Get-Content $env:FPD_SMOKE_EXIT | Select-String 'window_shown_epoch=').ToString().Split('=')[1])
           "onedir GUI: window shown after $([math]::Round($shown - $t0,1)) s, exit=$($p.ExitCode), total $([math]::Round($t1 - $t0,1)) s" | Tee-Object -Append reports\timings.txt
-          Get-Content $env:FPD_SMOKE_EXIT | Select-String '^(gl_probe|view)=' | ForEach-Object { "  onedir $_" } | Tee-Object -Append reports\timings.txt
+          Get-Content $env:FPD_SMOKE_EXIT | Select-String '^(gl_probe|view|vtk_pixel)=' | ForEach-Object { "  onedir $_" } | Tee-Object -Append reports\timings.txt
           if ($p.ExitCode -ne 0) { throw "창 프로그램이 비정상 종료 (exit=$($p.ExitCode))" }
           if (!(Select-String -Path $env:FPD_SMOKE_EXIT -Pattern 'main_returned=0' -Quiet)) { throw "정상 종료 기록 없음" }
-          # 사전 시험이 통과해 3D 를 켰다면 본 창에서도 실제로 그려져야 한다
-          if (Select-String -Path $env:FPD_SMOKE_EXIT -Pattern '^vtk_pixel=.*BAD' -Quiet) { throw "3D 화면을 켰지만 그림이 그려지지 않음" }
+          # 이 빌드 서버에는 그래픽 카드가 없다 → 함께 넣은 Mesa(소프트웨어 OpenGL)로 창 안 3D 화면이 실제로 그려져야 한다
+          if (!(Select-String -Path $env:FPD_SMOKE_EXIT -Pattern '^vtk_pixel=.* ok' -Quiet)) { throw "창 안 3D 화면이 그려지지 않음" }
 
       - name: Zip onedir
         run: |
           7z a -tzip -mx=5 "$env:APP-win64.zip" ".\dist\$env:APP" | Out-Null
           "zip size: $([math]::Round((Get-Item "$env:APP-win64.zip").Length / 1MB)) MB, folder: $([math]::Round((Get-ChildItem -Recurse "dist\$env:APP" | Measure-Object Length -Sum).Sum / 1MB)) MB" | Tee-Object -Append reports\timings.txt
-
-      - name: 3D rendering test with Mesa software OpenGL (test only, not shipped)
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GALLIUM_DRIVER: llvmpipe
-        run: |
-          $asset = (gh release view --repo pal1000/mesa-dist-win --json assets | ConvertFrom-Json).assets | Where-Object { $_.name -like "*release-msvc.7z" } | Select-Object -First 1
-          gh release download --repo pal1000/mesa-dist-win --pattern $asset.name --dir mesa
-          7z x "mesa\$($asset.name)" -omesa\x | Out-Null
-          Copy-Item -Recurse "dist\$env:APP" "dist\mesa_test"
-          Get-ChildItem mesa\x\x64 -Filter *.dll | Where-Object { $_.Name -match '^(opengl32|libgallium_wgl|libglapi)\.dll$' } | Copy-Item -Destination dist\mesa_test
-          $env:FPD_SMOKE_EXIT = "$PWD\reports\gui_mesa.txt"
-          $p = Start-Process -FilePath "dist\mesa_test\$env:APP.exe" -PassThru -Wait
-          Copy-Item "$env:LOCALAPPDATA\$env:APP\last_run.log" reports\gui_mesa_last_run.log -ErrorAction SilentlyContinue
-          "--- smoke ---"; Get-Content $env:FPD_SMOKE_EXIT
-          "--- last_run.log ---"; Get-Content reports\gui_mesa_last_run.log -Tail 40 -ErrorAction SilentlyContinue
-          "mesa GUI: exit=$($p.ExitCode)" | Tee-Object -Append reports\timings.txt
-          Get-Content $env:FPD_SMOKE_EXIT | Select-String '^(gl_probe|view|vtk_pixel)=' | ForEach-Object { "  mesa $_" } | Tee-Object -Append reports\timings.txt
-          Remove-Item Env:FPD_SMOKE_EXIT
-          # 제대로 된 OpenGL(여기서는 Mesa)이 있으면 창 안 3D 화면이 실제로 그려져야 한다
-          if ($p.ExitCode -ne 0) { throw "Mesa: 창 프로그램 비정상 종료" }
-          if (!(Select-String -Path reports\gui_mesa.txt -Pattern '^vtk_pixel=.* ok' -Quiet)) { throw "Mesa: 창 안 3D 화면이 그려지지 않음" }
-          $p = Start-Process -FilePath "dist\mesa_test\$env:APP.exe" -ArgumentList "--selftest","reports\selftest_render","--render" -PassThru -Wait
-          "mesa render selftest: exit=$($p.ExitCode)" | Tee-Object -Append reports\timings.txt
-          if ($p.ExitCode -ne 0) { Get-Content reports\selftest_render\selftest.log -Tail 60; exit 1 }
 
       - name: Build onefile (exe 하나)
         run: |
@@ -128,8 +122,9 @@ jobs:
             Get-Content $env:FPD_SMOKE_EXIT
             $shown = [double]((Get-Content $env:FPD_SMOKE_EXIT | Select-String 'window_shown_epoch=').ToString().Split('=')[1])
             "onefile GUI launch ${i}: window shown after $([math]::Round($shown - $t0,1)) s, exit=$($p.ExitCode)" | Tee-Object -Append reports\timings.txt
-            Get-Content $env:FPD_SMOKE_EXIT | Select-String '^gl_probe=' | ForEach-Object { "  onefile $_" } | Tee-Object -Append reports\timings.txt
+            Get-Content $env:FPD_SMOKE_EXIT | Select-String '^(gl_probe|vtk_pixel)=' | ForEach-Object { "  onefile $_" } | Tee-Object -Append reports\timings.txt
             if ($p.ExitCode -ne 0) { throw "onefile 창 프로그램이 비정상 종료 (exit=$($p.ExitCode))" }
+            if (!(Select-String -Path $env:FPD_SMOKE_EXIT -Pattern '^vtk_pixel=.* ok' -Quiet)) { throw "onefile: 창 안 3D 화면이 그려지지 않음" }
           }
 
       - name: "Upload reports (작은 파일 - 자체 시험 기록·시간·화면)"
@@ -152,6 +147,7 @@ jobs:
 
           - $env:APP-win64.zip : 압축을 풀고 $env:APP.exe 실행 (권장, 시작이 빠름). fpd.exe 는 명령줄용.
           - $env:APP.exe : 파일 하나짜리. 실행할 때마다 임시 폴더에 풀어서 시작이 느립니다.
+          - 3D 화면은 그래픽 카드 OpenGL 3.2 이상을 쓰고, 안 되면 함께 넣은 Mesa 소프트웨어 OpenGL(느림), 그것도 안 되면 정지 그림으로 바뀝니다.
 
           빌드 기록:
           $(Get-Content reports\timings.txt -Raw)

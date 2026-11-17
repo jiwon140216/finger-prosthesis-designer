@@ -52,6 +52,19 @@ for meta in ("cadquery", "cadquery-ocp", "pyvista", "pyvistaqt", "scikit-fem", "
     except Exception:  # noqa: BLE001
         pass
 
+# 빌드 때 PySide6 폴더에 넣은 최신 Mesa llvmpipe (opengl32sw.dll 대체, OpenGL 4.5) 와 그 DLL 을 같은 자리에 넣는다.
+# (opengl32sw.dll 은 PyInstaller 의 Qt 훅이 가져가지만 libgallium_wgl.dll 등은 Qt 파일이 아니라 직접 넣어야 함)
+try:
+    import PySide6
+
+    _qtdir = os.path.dirname(PySide6.__file__)
+    for _n in ("libgallium_wgl.dll", "libglapi.dll", "MESA_LICENSE.txt"):
+        _p = os.path.join(_qtdir, _n)
+        if os.path.exists(_p):
+            (datas if _n.endswith(".txt") else binaries).append((_p, "PySide6"))
+except ImportError:
+    pass
+
 # Windows 휠의 delvewheel DLL 폴더 (예: cadquery_ocp.libs, nlopt.libs)
 for pkg, libdir in (("OCP", "cadquery_ocp.libs"), ("nlopt", None), ("casadi", None), ("pyamg", None)):
     try:

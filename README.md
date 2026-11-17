@@ -29,7 +29,8 @@
 **3. 강도 FEM** (응력 색, 빨강 = 재료 강도) → **결과 저장** (보고서·STL·STEP·FEM).
 3D 화면(VTK)은 시작할 때 **별도 프로세스에서 먼저 시험**합니다. 그래픽 드라이버가 OpenGL 3.2 를 못 주는 PC
 (가상 머신·원격 데스크톱·오래된 내장 그래픽)는 VTK 가 초기화하다 프로그램을 통째로 죽일 수 있기 때문입니다.
-시험 순서: 그래픽 카드 OpenGL → (Windows) Qt 소프트웨어 OpenGL(느림) → 둘 다 안 되면 정지 그림(matplotlib).
+그래픽 카드 OpenGL 3.2 이상 → (드라이버가 없거나 부족하면) 함께 넣은 Mesa 소프트웨어 OpenGL(느리지만 3D 동작) →
+그것도 안 되면 정지 그림(matplotlib). Mesa 는 MIT 라이선스 (`_internal/PySide6/MESA_LICENSE.txt`).
 결과는 아래 상태 표시줄과 '기록' 탭에 나옵니다 (`--no-3d` 로 3D 를 강제로 끌 수 있음).
 문제가 생기면 `%LOCALAPPDATA%\FingerProsthesisDesigner\last_run.log` 를 보내 주세요.
 자체 시험: `fpd.exe selftest --out 시험결과` (설계→강도→3D→FEM 을 작게 한 번 돌림, 1분 안팎).
