@@ -98,6 +98,11 @@ def check_measurements(f: FingerDimensions, defaulted: tuple[str, ...] | set[str
     def measured(*names: str) -> bool:
         return not (skip & set(names))
 
+    def exceeds(big: str, small: str, margin: float) -> bool:
+        """두 실측값을 비교: big 이 small + margin 보다 큰가 (둘 중 하나라도 기본값이면 비교하지 않음).
+        폭·높이는 서로 독립된 측정이므로 각각 따로 판정한다 (한쪽이 기본값이라고 다른 쪽까지 숨기지 않게)."""
+        return measured(big, small) and getattr(f, big) > getattr(f, small) + margin
+
     # 1) 둘레 ↔ 폭·높이: 손가락 단면은 손바닥 쪽이 납작해 타원과 몇 % 다를 수 있으므로 10% 를 기준으로.
     for c_field, w_field, h_field in (
         ("proximal_circumference", "proximal_width", "proximal_height"),
@@ -123,9 +128,7 @@ def check_measurements(f: FingerDimensions, defaulted: tuple[str, ...] | set[str
         )
 
     # 3) 잔존부가 끝으로 갈수록 굵으면 통짜 소켓은 끼울 수 없다.
-    if measured("stump_tip_width", "stump_width", "stump_tip_height", "stump_height") and (
-        f.stump_tip_width > f.stump_width + 0.5 or f.stump_tip_height > f.stump_height + 0.5
-    ):
+    if exceeds("stump_tip_width", "stump_width", 0.5) or exceeds("stump_tip_height", "stump_height", 0.5):
         out.append(
             "잔존부 끝(D12·D13)이 시작(D09·D10)보다 굵습니다. 통짜 소켓은 끼울 수 없어 분할형·유연 소재 소켓이 필요합니다."
         )
@@ -142,13 +145,9 @@ def check_measurements(f: FingerDimensions, defaulted: tuple[str, ...] | set[str
         out.append("MCP 폭(D14)이 근위지골 폭(D02)보다 작습니다. 측정 위치를 확인해 주세요.")
 
     # 5) 관절이 몸통보다 가늘게 나오면 측정 위치 실수일 가능성
-    if measured("pip_width", "proximal_width", "pip_height", "proximal_height") and (
-        f.pip_width < f.proximal_width - 1.0 or f.pip_height < f.proximal_height - 1.0
-    ):
+    if exceeds("proximal_width", "pip_width", 1.0) or exceeds("proximal_height", "pip_height", 1.0):
         out.append("PIP 관절(D06·D07)이 근위지골 중간(D02·D03)보다 가늘게 측정됐습니다. 관절의 가장 굵은 곳을 다시 재 주세요.")
-    if measured("dip_width", "pip_width", "dip_height", "pip_height") and (
-        f.dip_width > f.pip_width + 1.0 or f.dip_height > f.pip_height + 1.0
-    ):
+    if exceeds("dip_width", "pip_width", 1.0) or exceeds("dip_height", "pip_height", 1.0):
         out.append("건측 DIP(D19·D20)가 환측 PIP(D06·D07)보다 굵게 측정됐습니다. 측정 위치를 확인해 주세요.")
 
     # 6) 마디 비율 (손가락 해부 비율의 넓은 범위, 벗어나면 측정 실수 의심)

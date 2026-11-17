@@ -131,3 +131,21 @@ def test_input_warnings_combines_both():
     assert any("기본값" in m for m in msgs)
     assert not any("양손" in m for m in msgs)  # D16 이 기본값이므로 대칭 점검은 건너뜀
     assert input_warnings(load_config(ROOT / "configs" / "example_a_type.yaml")) == []
+
+
+@pytest.mark.parametrize(
+    "change,defaulted,keyword",
+    [
+        # 폭은 둘 다 실측인데 높이 한쪽이 기본값이어도 폭 비교는 해야 한다 (Codex 리뷰 지적)
+        ({"stump_tip_width": 20.0}, ("stump_tip_height",), "분할형"),
+        ({"stump_tip_height": 18.0}, ("stump_tip_width",), "분할형"),
+        ({"pip_width": 16.0}, ("pip_height",), "PIP 관절"),
+        ({"dip_height": 21.0}, ("dip_width",), "DIP"),
+    ],
+)
+def test_width_and_height_checks_are_gated_independently(change, defaulted, keyword):
+    msgs = check_measurements(dataclasses.replace(F, **change), defaulted)
+    assert any(keyword in m for m in msgs), msgs
+    # 비교 대상 자체가 기본값이면 건너뛴다
+    field = next(iter(change))
+    assert not any(keyword in m for m in check_measurements(dataclasses.replace(F, **change), (field,)))

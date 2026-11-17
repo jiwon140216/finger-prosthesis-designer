@@ -184,6 +184,22 @@ class ATypeMotion:
     tip_P: np.ndarray  # (N, 2)
 
 
+def assemblable_coupler_range(design: ATypeDesign, pip_deg) -> tuple[float, float]:
+    """주어진 PIP 범위 전체에서 조립되는 커플러 길이 b 의 구간 [lo, hi] (mm). 빈 구간이면 lo > hi.
+
+    크랭크 핀 A 와 DIP 축 O4 사이 거리 L(θ) 와 로커 길이 c 로 삼각형 A-B-O4 가 닫히려면
+    |L − c| ≤ b ≤ L + c 이어야 한다 (프로이덴슈타인 |acos 인자| ≤ 1 과 같은 조건).
+    핀 위치만 정해진 상태에서 커플러 길이를 조절할 때 탐색 구간으로 쓴다.
+    """
+    pip = np.radians(np.atleast_1d(np.asarray(pip_deg, dtype=float)))
+    a_p = np.asarray(design.crank_pin, dtype=float)
+    o4 = np.asarray(design.dip_pivot, dtype=float)
+    a_m = rotate(np.broadcast_to(a_p, pip.shape + (2,)), pip)  # M 프레임의 크랭크 핀
+    L = np.hypot(*(a_m - o4).T)
+    c = design.c
+    return float(np.max(np.abs(L - c))), float(np.min(L + c))
+
+
 def simulate(design: ATypeDesign, finger: FingerDimensions, pip_deg) -> ATypeMotion:
     pip_deg = np.atleast_1d(np.asarray(pip_deg, dtype=float))
     pip = np.radians(pip_deg)

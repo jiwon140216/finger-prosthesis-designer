@@ -26,6 +26,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import time
 import warnings
 from dataclasses import dataclass, field
@@ -37,6 +38,7 @@ from ..config import ATypeConfig
 from ..kinematics.type_a import (
     ATypeDesign,
     ATypeEvaluation,
+    assemblable_coupler_range,
     dip_pivot_position,
     evaluate,
     simulate,
@@ -194,6 +196,38 @@ def _max_error(design: ATypeDesign, cfg: ATypeConfig, pip, target) -> float:
     return float(np.max(np.abs(m.dip_deg - target)))
 
 
+def _best_coupler_adjustment(design: ATypeDesign, cfg: ATypeConfig, pip, target, adjust_range_mm: float) -> float:
+    """조립 뒤 커플러 길이를 ±adjust_range_mm 안에서 맞췄을 때의 최소 '최대 DIP 오차' (조절해도 안 되면 inf).
+
+    조립되는 길이 구간을 먼저 해석적으로 구해 탐색 범위를 그 안으로 좁힌다. 범위 전체를 그냥 넘기면
+    조립 실패가 모두 같은 큰 값이 되어, 조립 가능한 구간이 한쪽 끝에만 있을 때 1차원 탐색이 그 구간을 놓친다
+    (Codex 리뷰 지적). 구간 안에서도 다봉일 수 있어 거친 격자로 먼저 고른 뒤 그 주변만 Brent 로 다듬는다.
+    """
+    if adjust_range_mm <= 0:
+        return np.inf
+    b0 = design.coupler_length
+    lo, hi = assemblable_coupler_range(design, pip)
+    eps = 1e-6  # mm. 끝점은 |arg|=1 경계라 반올림으로 조립 실패가 날 수 있어 살짝 안쪽 (물리적으로 무의미한 크기)
+    lo = max(lo + eps, b0 - adjust_range_mm, eps)
+    hi = min(hi - eps, b0 + adjust_range_mm)
+    if not lo < hi:
+        return np.inf
+
+    def err(b: float) -> float:
+        return _max_error(dataclasses.replace(design, coupler_length=float(b)), cfg, pip, target)
+
+    grid = np.linspace(lo, hi, 9)
+    vals = np.array([err(b) for b in grid])
+    k = int(np.argmin(vals))
+    res = minimize_scalar(
+        lambda b: min(err(b), 1e3),
+        bounds=(grid[max(k - 1, 0)], grid[min(k + 1, len(grid) - 1)]),
+        method="bounded",
+        options={"xatol": 1e-3},
+    )
+    return float(min(vals[k], res.fun if res.fun < 1e3 else np.inf))
+
+
 def tolerance_sensitivity(
     design: ATypeDesign,
     cfg: ATypeConfig,
@@ -217,16 +251,7 @@ def tolerance_sensitivity(
     for i in range(n):
         d = _perturbed(design, rng.normal(0.0, sigma_mm, size=7))
         raw[i] = _max_error(d, cfg, pip, target)
-        if adjust_range_mm > 0:
-            res = minimize_scalar(
-                lambda db: min(_max_error(_perturbed(d, np.array([0, 0, 0, 0, 0, 0, db])), cfg, pip, target), 1e3),
-                bounds=(-adjust_range_mm, adjust_range_mm),
-                method="bounded",
-                options={"xatol": 1e-3},
-            )
-            adj[i] = min(raw[i], float(res.fun)) if res.fun < 1e3 else raw[i]
-        else:
-            adj[i] = raw[i]
+        adj[i] = min(raw[i], _best_coupler_adjustment(d, cfg, pip, target, adjust_range_mm))
 
     def pct(a, q):
         # 보간 없는 경험적 분위수: 조립 실패(inf)가 많으면 결과도 inf (보간하면 inf−inf=nan 이 됨)
