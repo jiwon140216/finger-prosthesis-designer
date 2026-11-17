@@ -54,16 +54,29 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           New-Item -ItemType Directory -Force reports | Out-Null
-          $rel = gh release view --repo pal1000/mesa-dist-win --json tagName,assets | ConvertFrom-Json
-          $asset = $rel.assets | Where-Object { $_.name -like "*release-msvc.7z" } | Select-Object -First 1
-          gh release download $rel.tagName --repo pal1000/mesa-dist-win --pattern $asset.name --dir mesa
-          if ($LASTEXITCODE -ne 0) { throw "Mesa 다운로드 실패" }
-          7z x "mesa\$($asset.name)" -omesa\x | Out-Null
-          Get-ChildItem mesa\x\x64 -Filter *.dll | ForEach-Object { "  $($_.Name) $([math]::Round($_.Length / 1MB, 1)) MB" }
+          # 최신 릴리스부터 차례로, x64 opengl32.dll(+libgallium_wgl.dll) 이 든 MSVC 꾸러미를 찾는다
+          # (최근 꾸러미 하나에 OpenGL 파일이 빠져 있던 적이 있어 첫 번째 것만 믿지 않음)
+          $tags = (gh release list --repo pal1000/mesa-dist-win --limit 12 --exclude-drafts --exclude-pre-releases --json tagName | ConvertFrom-Json).tagName
+          $gl = $null
+          foreach ($t in $tags) {
+            $assets = (gh release view $t --repo pal1000/mesa-dist-win --json assets | ConvertFrom-Json).assets
+            $asset = $assets | Where-Object { $_.name -like "*release-msvc.7z" } | Select-Object -First 1
+            if (!$asset) { "  $t : MSVC 꾸러미 없음 ($($assets.name -join ', '))"; continue }
+            Remove-Item -Recurse -Force mesa -ErrorAction SilentlyContinue
+            gh release download $t --repo pal1000/mesa-dist-win --pattern $asset.name --dir mesa
+            if ($LASTEXITCODE -ne 0) { "  $t : 다운로드 실패"; continue }
+            7z x "mesa\$($asset.name)" -omesa\x | Out-Null
+            $gl = Get-ChildItem mesa\x -Recurse -Filter opengl32.dll | Where-Object { $_.DirectoryName -match 'x64' } | Select-Object -First 1
+            if ($gl) { $tag = $t; break }
+            "  $t : x64 opengl32.dll 없음. 들어 있는 DLL: $((Get-ChildItem mesa\x -Recurse -Filter *.dll | Where-Object { $_.DirectoryName -match 'x64' }).Name -join ', ')"
+          }
+          if (!$gl) { throw "Mesa x64 opengl32.dll 을 찾지 못함" }
+          "Mesa $tag : $($gl.FullName)"
+          Get-ChildItem $gl.DirectoryName -Filter *.dll | ForEach-Object { "  $($_.Name) $([math]::Round($_.Length / 1MB, 1)) MB" }
           $qt = python -c "import PySide6, os; print(os.path.dirname(PySide6.__file__))"
-          Copy-Item mesa\x\x64\opengl32.dll "$qt\opengl32sw.dll" -Force
-          foreach ($n in "libgallium_wgl.dll", "libglapi.dll") { if (Test-Path "mesa\x\x64\$n") { Copy-Item "mesa\x\x64\$n" $qt -Force } }
-          $info = "Mesa $($rel.tagName) ($($asset.name)); opengl32sw.dll SHA256 $((Get-FileHash "$qt\opengl32sw.dll" -Algorithm SHA256).Hash)"
+          Copy-Item $gl.FullName "$qt\opengl32sw.dll" -Force
+          foreach ($n in "libgallium_wgl.dll", "libglapi.dll") { if (Test-Path "$($gl.DirectoryName)\$n") { Copy-Item "$($gl.DirectoryName)\$n" $qt -Force } }
+          $info = "Mesa $tag ($($asset.name)); opengl32sw.dll SHA256 $((Get-FileHash "$qt\opengl32sw.dll" -Algorithm SHA256).Hash)"
           (Get-Content packaging\mesa_license.txt -Raw) + $info | Set-Content "$qt\MESA_LICENSE.txt" -Encoding utf8
           "mesa: $info" | Tee-Object -Append reports\timings.txt
 
