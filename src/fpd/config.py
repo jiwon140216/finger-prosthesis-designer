@@ -201,11 +201,11 @@ class PartSettings:
     3층 = 커플러. 그래서 손가락 폭 + 2 x (옆판 2장 + 커플러 + 틈) 만큼 넓어진다.
     """
 
-    pin_diameter_mm: float = 2.0  # 핀(스테인리스) 지름. 구멍도 같은 값으로 모델링
-    link_width_mm: float = 5.0  # 커플러 폭 (양끝 반원 지름과 같음)
+    pin_diameter_mm: float = 3.0  # 핀(스테인리스) 지름. 구멍도 같은 값으로 모델링 (2 mm 는 FEM 에서 끝마디 귀 강도 부족)
+    link_width_mm: float = 7.0  # 커플러 폭 (양끝 반원 지름과 같음)
     link_thickness_mm: float = 2.0  # 커플러 두께 (측면 방향)
     plate_thickness_mm: float = 2.0  # 옆판·귀 두께
-    edge_margin_mm: float = 2.0  # 핀 구멍 가장자리 → 보스 바깥 (보스 반지름 = 핀/2 + 이 값)
+    edge_margin_mm: float = 3.0  # 핀 구멍 가장자리 → 보스 바깥 (보스 반지름 = 핀/2 + 이 값)
     fit_clearance_mm: float = 0.3  # 손가락 표면 ↔ 링·소켓 안쪽 틈
     shell_wall_mm: float = 1.6  # 링·소켓 벽 두께
     layer_gap_mm: float = 0.3  # 옆판 층 사이 틈 (마찰·출력 공차)

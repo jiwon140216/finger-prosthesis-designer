@@ -44,7 +44,8 @@ def mesh_occ_shape(shape, size: float, refinements: tuple[Refinement, ...] = (),
         os.close(fd)
         try:
             shape.exportBrep(path)
-            gmsh.initialize(["-noenv"], readConfigFiles=False)
+            # interruptible=False: 작업 스레드(창 프로그램)에서도 시그널 처리기 설치 없이 동작
+            gmsh.initialize(["-noenv"], readConfigFiles=False, interruptible=False)
             try:
                 gmsh.option.setNumber("General.Terminal", 0)
                 gmsh.model.add("part")

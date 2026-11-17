@@ -18,6 +18,7 @@ class Material:
     strength_mpa: float  # 설계 강도 (출력물: XY 방향 인장, 금속: 항복)
     z_strength_factor: float  # 적층(Z) 방향 강도 / XY 강도 (금속은 1)
     note: str
+    density_g_cm3: float = 1.0
 
     @property
     def shear_strength_mpa(self) -> float:
@@ -34,6 +35,7 @@ MATERIALS: dict[str, Material] = {
         strength_mpa=35.0,  # 데이터시트 UTS 약 50 MPa (사출 시편) → FDM 100% 채움 XY 설계값으로 낮춤
         z_strength_factor=0.5,
         note="FDM 은 층간(Z) 강도가 XY 의 절반 수준. 링크·옆판은 넓은 면을 바닥에 눕혀 출력.",
+        density_g_cm3=1.24,
     ),
     "PA12_SLS": Material(
         "PA12_SLS",
@@ -43,6 +45,7 @@ MATERIALS: dict[str, Material] = {
         strength_mpa=45.0,  # EOS PA2200 데이터시트 XY 48 MPa
         z_strength_factor=0.85,
         note="SLS 는 방향 차이가 작지만 Z 방향 연신율이 낮다 (취성 파손 주의).",
+        density_g_cm3=0.93,
     ),
     "SUS304": Material(
         "SUS304",
@@ -52,6 +55,7 @@ MATERIALS: dict[str, Material] = {
         strength_mpa=205.0,  # ASTM A276 최소 항복강도
         z_strength_factor=1.0,
         note="핀은 시중 스테인리스 핀(다웰 핀) 사용 가정. 경화 다웰 핀이면 훨씬 강하다.",
+        density_g_cm3=7.93,
     ),
 }
 

@@ -135,7 +135,87 @@ def _target_text(cfg: ATypeConfig) -> str:
     return f"반대손 측정표 {len(t.table)}점 선형 보간"
 
 
-def write_markdown(res: OptimizationResult, path: Path, images: dict[str, str] | None = None) -> Path:
+def strength_markdown(bundle) -> list[str]:
+    """강도(해석식)·3D 모델·FEM 결과 절. bundle 은 fpd.pipeline.DesignBundle."""
+    from .statics.materials import LOAD_CASES
+
+    lines: list[str] = []
+    add = lines.append
+    c = bundle.candidate
+    add(f"## 강도 확인 ({c.rank}안, 해석식)")
+    add("")
+    add("손끝 하중은 손끝 바닥면에 수직으로 손등 쪽으로 미는 집기 반력으로 가정했습니다. PIP 운동 범위 전체에서 가장 불리한 자세 값입니다.")
+    add("")
+    add("| 항목 | " + " | ".join(r.load_case.name for r in bundle.strength) + " |")
+    add("|" + "---|" * (len(bundle.strength) + 1))
+
+    def row(name, fn):
+        add(f"| {name} | " + " | ".join(fn(r) for r in bundle.strength) + " |")
+
+    row("커플러 힘 (양쪽 합) [N]", lambda r: f"{r.max_coupler_force_n:.1f} ({'압축' if r.max_coupler_compression else '인장'})")
+    row("DIP 핀 반력 [N]", lambda r: f"{r.max_dip_pin_force_n:.1f}")
+    row("PIP 힌지 반력 [N]", lambda r: f"{r.max_pip_hinge_force_n:.1f}")
+    row("사용자 PIP 굴곡 토크 [N·m]", lambda r: f"{r.max_pip_torque_nmm / 1000:.2f}")
+    row("최소 안전계수 (목표)", lambda r: f"**{r.min_safety_factor:.2f}** ({r.required_sf:g}) {'OK' if r.ok else '부족'}")
+    row("가장 약한 곳", lambda r: f"{r.critical.part} · {r.critical.mode}")
+    add("")
+    for r in bundle.strength:
+        add(f"### {r.load_case.name} — 재료 {r.load_case.material.name}")
+        add("")
+        add("| 부품 | 파손 형태 | 식 | 값 | 허용 | 안전계수 | 판정 |")
+        add("|---|---|---|---|---|---|---|")
+        for i in sorted(r.items, key=lambda i: i.safety_factor):
+            ok = "OK" if i.safety_factor >= r.required_sf else "**부족**"
+            add(f"| {i.part} | {i.mode} | {i.formula} | {i.value:.2f} {i.unit} | {i.allowable:.1f} {i.unit} | {i.safety_factor:.2f} | {ok} |")
+        add("")
+        for n in r.notes:
+            add(f"- {n}")
+        add("")
+    add("- 공칭 응력 식입니다. 구멍 응력집중은 아래 FEM 으로 확인합니다. 핀 접촉 마찰·충격·피로는 포함하지 않았습니다.")
+    add("- PIP 토크는 손끝 힘을 버티려고 사용자가 내야 하는 힘입니다. 링크가 DIP 를 함께 굽히므로 정상 손가락보다 큽니다.")
+    add("")
+
+    if bundle.cad is not None:
+        cad = bundle.cad
+        add("## 3D 모델")
+        add("")
+        add(f"- 전체 폭(좌우 옆판·커플러 포함): **{cad.total_width_mm:.1f} mm** (PIP 관절 폭 {bundle.cfg.finger.pip_width:g} mm)")
+        add("- 부피와 무게 (핀 제외): " + ", ".join(f"{k} {v / 1000:.2f} cm³" for k, v in cad.volumes_mm3.items()))
+        for lc in LOAD_CASES:
+            add(f"  - {lc.material.name} 로 출력하면 약 {cad.mass_g(lc.material.density_g_cm3):.1f} g")
+        if cad.interference:
+            add("- ⚠ 부품 겹침 (자세별):")
+            for h in cad.interference:
+                add(f"  - PIP {h.pip_deg:.0f}°: {h.pair[0]} ↔ {h.pair[1]} {h.volume_mm3:.1f} mm³")
+        else:
+            add(f"- 부품 겹침 없음 (PIP {', '.join(f'{p:.0f}' for p in cad.checked_pips)}° 에서 검사)")
+        add("- 파일: cad/*.stl (부품별, 자기 좌표계), cad/assembly.step (최소 굽힘 자세 조립)")
+        add("")
+
+    if bundle.fem:
+        add("## FEM (프로그램 안 scikit-fem, 2차 사면체)")
+        add("")
+        add("| 부품 | 하중 경우 | 최대 폰 미세스 [MPa] | 99.5% 값 [MPa] | 재료 강도 [MPa] | 안전계수 | 최대 변위 [mm] | 요소 수 | 판정 |")
+        add("|---|---|---|---|---|---|---|---|---|")
+        for pf in bundle.fem:
+            r = pf.result
+            ok = "OK" if pf.ok else "**부족**"
+            add(
+                f"| {pf.part} | {pf.load_case.name} | {r.max_von_mises:.1f} | {r.percentile_von_mises(99.5):.1f} | "
+                f"{pf.material.strength_mpa:g} | {pf.safety_factor:.2f} | {r.max_displacement:.3f} | {len(r.tets):,} | {ok} |"
+            )
+        add("")
+        for pf in bundle.fem:
+            for n in pf.notes:
+                add(f"- {pf.part} / {pf.load_case.key}: {n}")
+        add("- 경계조건: 모든 핀 힘을 구멍 면 지압(cos 분포)으로 넣고 하중이 스스로 평형인 자유물체로 풀었습니다 (3-2-1 최소 구속, 구속 반력 ≈ 0).")
+        add("- 재료는 등방성 선형 탄성, 100% 채움 가정입니다. FDM 층간 강도(XY 의 약 50%)는 반영하지 않았으므로 링크는 눕혀서 출력해야 합니다.")
+        add("- 결과 파일 fem/*.vtu 는 ParaView 로 열 수 있고, ANSYS 교차검증 때 같은 하중·경계조건으로 비교하면 됩니다.")
+        add("")
+    return lines
+
+
+def write_markdown(res: OptimizationResult, path: Path, images: dict[str, str] | None = None, bundle=None) -> Path:
     cfg = res.config
     f = cfg.finger
     tol = cfg.target.tolerance_deg
@@ -228,8 +308,11 @@ def write_markdown(res: OptimizationResult, path: Path, images: dict[str, str] |
         star = "★ " if d.a_type else ""
         add(f"| {d.code} | {star}{d.name} | {d.side} | {v:g}{mark} | {d.used_for} |")
     add("")
-    add("> 이 결과는 운동학(각도·궤적·간섭)만 본 것입니다. 손끝 힘·링크 응력·FEM 은 다음 단계에서 확인합니다.")
-    add("")
+    if bundle is not None:
+        lines.extend(strength_markdown(bundle))
+    else:
+        add("> 이 보고서는 운동학만 담았습니다. 강도·3D·FEM 은 `fpd a-type --cad --fem` 또는 창 프로그램에서 확인합니다.")
+        add("")
     path = Path(path)
     path.write_text("\n".join(lines), encoding="utf-8")
     return path

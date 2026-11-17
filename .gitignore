@@ -8,3 +8,5 @@ dist/
 venv/
 results/
 *.gif
+dist_onefile/
+*.spec.bak
