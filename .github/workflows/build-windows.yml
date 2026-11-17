@@ -52,11 +52,14 @@ jobs:
         # 그래픽 드라이버가 없는 PC(이 빌드 서버 포함)에서도 3D 화면이 나오게 최신 Mesa 로 바꾼다.
         env:
           GH_TOKEN: ${{ github.token }}
+          # 빌드마다 같은 Mesa 를 쓰도록 고정 (2026-11-17 Windows 빌드 서버에서 창 안 3D 확인한 버전). 비우면 최근 것을 찾음
+          MESA_TAG: "26.2.5"
         run: |
           New-Item -ItemType Directory -Force reports | Out-Null
-          # 최신 릴리스부터 차례로, x64 opengl32.dll(+libgallium_wgl.dll) 이 든 MSVC 꾸러미를 찾는다
+          # x64 opengl32.dll(+libgallium_wgl.dll) 이 든 MSVC 꾸러미를 찾는다
           # (최근 꾸러미 하나에 OpenGL 파일이 빠져 있던 적이 있어 첫 번째 것만 믿지 않음)
-          $tags = (gh release list --repo pal1000/mesa-dist-win --limit 12 --exclude-drafts --exclude-pre-releases --json tagName | ConvertFrom-Json).tagName
+          if ($env:MESA_TAG) { $tags = @($env:MESA_TAG) }
+          else { $tags = (gh release list --repo pal1000/mesa-dist-win --limit 12 --exclude-drafts --exclude-pre-releases --json tagName | ConvertFrom-Json).tagName }
           $gl = $null
           foreach ($t in $tags) {
             $assets = (gh release view $t --repo pal1000/mesa-dist-win --json assets | ConvertFrom-Json).assets

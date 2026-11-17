@@ -157,7 +157,10 @@ def install_symbol_loader_fix() -> None:
     cls = rwi.QVTKRenderWindowInteractor
     if getattr(cls, "_fpd_loader_fix", False):
         return
-    orig = cls._set_symbol_loader
+    orig = getattr(cls, "_set_symbol_loader", None)
+    if orig is None:  # pyvistaqt 0.13 의 QOpenGLWidget 판이 아님 (pyproject 에서 0.13 이상을 요구)
+        print("[3D] pyvistaqt 에 _set_symbol_loader 가 없어 OpenGL 함수 연결 보정을 건너뜀", file=sys.stderr, flush=True)
+        return
 
     def _set_symbol_loader(self, rw):
         orig(self, rw)
@@ -196,7 +199,7 @@ def _no_crash_dialog() -> None:
 
 def child_main(argv: list[str]) -> int:
     """자식 프로세스 진입점. 결과는 argv[0] (JSON) 에, 진행 기록·충돌 위치는 같은 이름의 .log 에 남긴다.
-    종료 코드: 0 성공, 2 OpenGL 부족, 3 그림이 안 그려짐, 4 파이썬 오류, 그 밖 = 충돌. 정리 단계의 충돌을 피하려고 os._exit 로 끝낸다."""
+    종료 코드: 0 성공, 2 OpenGL 부족, 3 그림이 안 그려짐, 4 파이썬 오류, 5 pyvistaqt 가 낡음, 그 밖 = 충돌. 정리 단계의 충돌을 피하려고 os._exit 로 끝낸다."""
     import faulthandler
     import traceback
 
@@ -272,6 +275,9 @@ def _child(save, res) -> int:
     p.reset_camera()
     app.processEvents()
     save(stage="vtk_init")  # 여기서 initializeGL → OpenGLInit (나쁜 드라이버는 여기서 죽음)
+    if not hasattr(p.interactor, "grabFramebuffer"):
+        save(reason="pyvistaqt 0.13 이상이 필요함 (QOpenGLWidget 판)", stage="old_pyvistaqt")
+        return 5
     img = p.interactor.grabFramebuffer()
     c = img.pixelColor(img.width() // 2, img.height() // 2)
     rgb = [c.red(), c.green(), c.blue()]
