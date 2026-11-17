@@ -115,7 +115,7 @@ jobs:
             "onefile GUI launch ${i}: window shown after $([math]::Round($shown - $t0,1)) s" | Tee-Object -Append reports\timings.txt
           }
 
-      - name: Upload reports (작은 파일: 자체 시험 기록·시간·화면)
+      - name: "Upload reports (작은 파일 - 자체 시험 기록·시간·화면)"
         if: always()
         uses: actions/upload-artifact@v4
         with:
