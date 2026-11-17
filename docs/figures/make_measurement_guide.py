@@ -19,6 +19,7 @@ from matplotlib.patches import Arc, Ellipse, FancyBboxPatch  # noqa: E402
 from scipy.interpolate import PchipInterpolator  # noqa: E402
 
 from fpd.config import FingerDimensions  # noqa: E402
+from fpd.measurements import DIMENSIONS  # noqa: E402
 
 KEY = "#2a78d6"  # A형 계산에 쓰는 치수
 OTHER = "#52514e"  # 3D·B형용 치수
@@ -30,7 +31,7 @@ SURFACE = "#fcfcfb"
 NAIL = "#f8f1ec"
 
 F = FingerDimensions()
-A_TYPE = {"D01", "D03", "D05", "D07", "D08", "D10", "D17", "D18", "D20"}
+A_TYPE = {d.code for d in DIMENSIONS if d.a_type}  # 보고서 ★ 와 같은 출처
 
 
 def color(code):

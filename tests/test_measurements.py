@@ -73,3 +73,61 @@ def test_ring_zone_limits_crank_pin_range():
     assert lo == pytest.approx(-14.0) and hi == pytest.approx(0.0)
     cfg = config_from_dict({"finger": {"ring_zone_length": 30.0}})
     assert family_bounds(cfg, "Ap-Bd")[0][0] == pytest.approx(-0.5 * 42.0)  # D01 비율 쪽이 더 좁음
+
+
+def test_checks_skip_defaulted_fields():
+    """재지 않은(기본값) 치수와 비교해 '다시 재라' 고 하면 안 된다."""
+    f = dataclasses.replace(F, proximal_length=36.0)  # 반대쪽 D16 은 기본값 42
+    assert any("양손" in m for m in check_measurements(f))
+    assert not any("양손" in m for m in check_measurements(f, ("contra_proximal_length",)))
+    f = dataclasses.replace(F, proximal_width=24.0, proximal_height=21.0)  # 둘레 D04 는 기본값 57
+    assert any("D04" in m for m in check_measurements(f))
+    assert not any("D04" in m for m in check_measurements(f, ("proximal_circumference",)))
+
+
+def test_ring_zone_clamp_only_when_measured():
+    # D05 를 안 쟀으면 기본값 22 로 탐색 범위를 자르지 않는다 (D01 비율만)
+    cfg = config_from_dict({"finger": {"proximal_length": 60.0}})
+    assert family_bounds(cfg, "Ap-Bd")[0][0] == pytest.approx(-0.5 * 60.0)
+    cfg = config_from_dict({"finger": {"proximal_length": 60.0, "ring_zone_length": 22.0}})
+    assert family_bounds(cfg, "Ap-Bd")[0][0] == pytest.approx(-22.0)
+
+
+def test_empty_crank_range_is_config_error():
+    from fpd.config import ConfigError
+
+    with pytest.raises(ConfigError, match="크랭크 핀 x 범위"):
+        config_from_dict({"finger": {"ring_zone_length": 14.0}, "design": {"crank_x_range_frac": [-0.5, -0.4]}})
+
+
+def test_default_config_marks_everything_defaulted():
+    from fpd.config import default_config
+
+    cfg = default_config()
+    assert set(cfg.defaulted_finger_fields) == {f.name for f in dataclasses.fields(FingerDimensions)}
+    assert cfg.ring_zone_measured is False
+
+
+def test_defaulted_fields_survive_round_trip():
+    cfg = config_from_dict({"finger": {"proximal_length": 40, "middle_length": 24}})
+    d = cfg.to_dict()
+    assert "distal_length" in d["defaulted_finger_fields"]
+    again = config_from_dict(d)  # result.json 의 config 를 다시 넣어도 '기본값' 표시 유지
+    assert set(again.defaulted_finger_fields) == set(cfg.defaulted_finger_fields)
+    assert again == cfg
+    from fpd.config import ConfigError
+
+    with pytest.raises(ConfigError):
+        config_from_dict({**d, "defaulted_finger_fields": ["no_such_field"]})
+    with pytest.raises(ConfigError):
+        config_from_dict({**d, "defaulted_finger_fields": "distal_length"})
+
+
+def test_input_warnings_combines_both():
+    from fpd.measurements import input_warnings
+
+    cfg = config_from_dict({"finger": {"proximal_length": 36.0}})
+    msgs = input_warnings(cfg)
+    assert any("기본값" in m for m in msgs)
+    assert not any("양손" in m for m in msgs)  # D16 이 기본값이므로 대칭 점검은 건너뜀
+    assert input_warnings(load_config(ROOT / "configs" / "example_a_type.yaml")) == []

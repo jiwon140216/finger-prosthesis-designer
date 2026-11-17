@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, fields
 
-from .config import FingerDimensions
+from .config import ATypeConfig, FingerDimensions
 
 
 @dataclass(frozen=True)
@@ -27,7 +27,7 @@ class DimSpec:
 
 DIMENSIONS: tuple[DimSpec, ...] = (
     DimSpec("D01", "proximal_length", "근위지골 길이", "환측", "캘리퍼스",
-            "측면에서 MCP 중심점 → PIP 중심점 (손가락 편 상태)", "외곽 검사, 자기 간섭, 그림", True),
+            "측면에서 MCP 중심점 → PIP 중심점 (손가락 편 상태)", "크랭크 핀 탐색 범위, 외곽 검사, 자기 간섭", True),
     DimSpec("D02", "proximal_width", "근위지골 중간 폭", "환측", "캘리퍼스",
             "D01 의 가운데에서 좌우 폭", "3D: 근위 링 내경", False),
     DimSpec("D03", "proximal_height", "근위지골 중간 높이", "환측", "캘리퍼스",
@@ -86,15 +86,25 @@ def label(field_name: str) -> str:
     return f"{d.code} {d.name}"
 
 
-def check_measurements(f: FingerDimensions) -> list[str]:
-    """측정 실수·특이 체형을 잡는 점검. 돌려준 문장은 보고서 '확인할 점' 에 들어간다."""
+def check_measurements(f: FingerDimensions, defaulted: tuple[str, ...] | set[str] = ()) -> list[str]:
+    """측정 실수·특이 체형을 잡는 점검. 돌려준 문장은 보고서 '확인할 점' 에 들어간다.
+
+    defaulted 에 든 치수(실측이 아닌 기본값)가 끼어 있는 점검은 건너뛴다.
+    재지도 않은 값과 비교해 '다시 재라' 고 하면 안 되기 때문.
+    """
     out: list[str] = []
+    skip = set(defaulted)
+
+    def measured(*names: str) -> bool:
+        return not (skip & set(names))
 
     # 1) 둘레 ↔ 폭·높이: 손가락 단면은 손바닥 쪽이 납작해 타원과 몇 % 다를 수 있으므로 10% 를 기준으로.
     for c_field, w_field, h_field in (
         ("proximal_circumference", "proximal_width", "proximal_height"),
         ("stump_circumference", "stump_width", "stump_height"),
     ):
+        if not measured(c_field, w_field, h_field):
+            continue
         c = getattr(f, c_field)
         est = ellipse_perimeter(getattr(f, w_field), getattr(f, h_field))
         rel = (c - est) / est
@@ -106,41 +116,47 @@ def check_measurements(f: FingerDimensions) -> list[str]:
 
     # 2) 양손 대칭: 건측으로 목표 길이(D17, D18)를 잡으므로 차이가 크면 가정이 흔들린다.
     rel = (f.proximal_length - f.contra_proximal_length) / f.contra_proximal_length
-    if abs(rel) > 0.08:
+    if measured("proximal_length", "contra_proximal_length") and abs(rel) > 0.08:
         out.append(
             f"양손 근위지골 길이가 {rel * 100:+.0f}% 다릅니다 (D01 {f.proximal_length:g} / D16 {f.contra_proximal_length:g} mm). "
             "건측 기준 목표 길이(D17, D18)가 이 손에 맞지 않을 수 있습니다."
         )
 
     # 3) 잔존부가 끝으로 갈수록 굵으면 통짜 소켓은 끼울 수 없다.
-    if f.stump_tip_width > f.stump_width + 0.5 or f.stump_tip_height > f.stump_height + 0.5:
+    if measured("stump_tip_width", "stump_width", "stump_tip_height", "stump_height") and (
+        f.stump_tip_width > f.stump_width + 0.5 or f.stump_tip_height > f.stump_height + 0.5
+    ):
         out.append(
             "잔존부 끝(D12·D13)이 시작(D09·D10)보다 굵습니다. 통짜 소켓은 끼울 수 없어 분할형·유연 소재 소켓이 필요합니다."
         )
 
     # 4) 링 자리
-    if f.ring_zone_length < 12.0:
+    if measured("ring_zone_length") and f.ring_zone_length < 12.0:
         out.append(f"링 자리 길이 D05={f.ring_zone_length:g} mm 가 짧아 근위 링이 흔들릴 수 있습니다 (권장 12 mm 이상).")
-    if f.ring_zone_length >= f.proximal_length:
+    if measured("ring_zone_length", "proximal_length") and f.ring_zone_length >= f.proximal_length:
         out.append(
             f"링 자리 길이 D05={f.ring_zone_length:g} mm 가 근위지골 길이 D01={f.proximal_length:g} mm 이상입니다. "
             "손바닥 주름 사이를 쟀는지 확인해 주세요."
         )
-    if f.mcp_width < f.proximal_width:
+    if measured("mcp_width", "proximal_width") and f.mcp_width < f.proximal_width:
         out.append("MCP 폭(D14)이 근위지골 폭(D02)보다 작습니다. 측정 위치를 확인해 주세요.")
 
     # 5) 관절이 몸통보다 가늘게 나오면 측정 위치 실수일 가능성
-    if f.pip_width < f.proximal_width - 1.0 or f.pip_height < f.proximal_height - 1.0:
+    if measured("pip_width", "proximal_width", "pip_height", "proximal_height") and (
+        f.pip_width < f.proximal_width - 1.0 or f.pip_height < f.proximal_height - 1.0
+    ):
         out.append("PIP 관절(D06·D07)이 근위지골 중간(D02·D03)보다 가늘게 측정됐습니다. 관절의 가장 굵은 곳을 다시 재 주세요.")
-    if f.dip_width > f.pip_width + 1.0 or f.dip_height > f.pip_height + 1.0:
+    if measured("dip_width", "pip_width", "dip_height", "pip_height") and (
+        f.dip_width > f.pip_width + 1.0 or f.dip_height > f.pip_height + 1.0
+    ):
         out.append("건측 DIP(D19·D20)가 환측 PIP(D06·D07)보다 굵게 측정됐습니다. 측정 위치를 확인해 주세요.")
 
     # 6) 마디 비율 (손가락 해부 비율의 넓은 범위, 벗어나면 측정 실수 의심)
     r1 = f.middle_length / f.contra_proximal_length
     r2 = f.distal_length / f.middle_length
-    if not 0.45 <= r1 <= 0.80:
+    if measured("middle_length", "contra_proximal_length") and not 0.45 <= r1 <= 0.80:
         out.append(f"중간마디/근위지골 비율 D17/D16 = {r1:.2f} 가 일반 범위(0.45~0.80)를 벗어납니다. 관절 중심점을 다시 확인해 주세요.")
-    if not 0.60 <= r2 <= 1.10:
+    if measured("distal_length", "middle_length") and not 0.60 <= r2 <= 1.10:
         out.append(f"끝마디/중간마디 비율 D18/D17 = {r2:.2f} 가 일반 범위(0.60~1.10)를 벗어납니다. 관절 중심점을 다시 확인해 주세요.")
     return out
 
@@ -159,9 +175,21 @@ def defaulted_warning(defaulted: tuple[str, ...]) -> str | None:
     return "입력 파일에 없어 기본값(실측 아님)을 쓴 치수: " + " / ".join(parts)
 
 
+def input_warnings(cfg: ATypeConfig) -> list[str]:
+    """계산 전에 보여 줄 입력 경고 (기본값 사용 + 측정값 점검). 빠르므로 CLI 가 시작할 때 먼저 출력한다."""
+    out = []
+    w = defaulted_warning(cfg.defaulted_finger_fields)
+    if w:
+        out.append(w)
+    out.extend(check_measurements(cfg.finger, cfg.defaulted_finger_fields))
+    return out
+
+
 def _self_check() -> None:
     names = [f.name for f in fields(FingerDimensions)]
-    assert names == [d.field for d in DIMENSIONS], "FingerDimensions 와 DIMENSIONS 순서·항목이 다릅니다"
+    if names != [d.field for d in DIMENSIONS]:
+        # assert 는 python -O / 최적화 빌드에서 사라지므로 명시적으로 예외
+        raise RuntimeError("FingerDimensions 와 measurements.DIMENSIONS 의 항목·순서가 다릅니다")
 
 
 _self_check()

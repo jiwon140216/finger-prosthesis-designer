@@ -41,7 +41,7 @@ from ..kinematics.type_a import (
     evaluate,
     simulate,
 )
-from ..measurements import check_measurements, defaulted_warning
+from ..measurements import input_warnings
 from ..targets import target_dip_deg
 
 # 제약 위반 벌점 가중치 (위반량 1 단위당 목적함수 증가량, deg 환산)
@@ -134,11 +134,7 @@ def family_bounds(cfg: ATypeConfig, family: str) -> list[tuple[float, float]]:
     f, lim = cfg.finger, cfg.design
     r_ring = f.proximal_height / 2.0 + lim.shell_margin_mm
     r_tip = f.dip_height / 2.0 + lim.shell_margin_mm
-    # 크랭크 핀 x: 근위 링·옆판 위. 링은 손가락 뿌리(물갈퀴)보다 손끝 쪽에만 둘 수 있으므로 D05 로 제한.
-    xa = (
-        max(lim.crank_x_range_frac[0] * f.proximal_length, -f.ring_zone_length),
-        lim.crank_x_range_frac[1] * f.proximal_length,
-    )
+    xa = cfg.crank_x_bounds()  # D01 비율, 실측 D05 가 있으면 -D05 로도 제한
     # 로커 핀 x: 음수 쪽(DIP 보다 몸쪽)은 실제 DIP 힌지까지 거리, 양수 쪽은 끝마디 길이에 비례.
     # 링크는 소켓 '옆면' 바깥에 붙는다고 가정하므로, 측면 투영에서 잔존부와 겹치는 것은 간섭이 아니다.
     (dip_x, _), _ = dip_pivot_position(f, lim.dip_end_clearance_mm)
@@ -286,11 +282,7 @@ def optimize_a_type(cfg: ATypeConfig, progress=None) -> OptimizationResult:
     t0 = time.perf_counter()
     say = progress or (lambda msg: None)
     opt = cfg.optimizer
-    msgs: list[str] = []
-    w_default = defaulted_warning(cfg.defaulted_finger_fields)
-    if w_default:
-        msgs.append(w_default)
-    msgs.extend(check_measurements(cfg.finger))
+    msgs: list[str] = input_warnings(cfg)
 
     dip_pivot, w = dip_pivot_position(cfg.finger, cfg.design.dip_end_clearance_mm)
     if w:

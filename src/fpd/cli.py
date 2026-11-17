@@ -56,6 +56,13 @@ def cmd_a_type(args) -> int:
         opt = dataclasses.replace(opt, maxiter=60, popsize=10, tolerance_samples=60)
     cfg = dataclasses.replace(cfg, optimizer=opt).validate()
 
+    from .measurements import input_warnings
+
+    pre = input_warnings(cfg)
+    if pre:
+        print("입력 확인 (계산은 계속합니다):")
+        for w in pre:
+            print(f"  - {w}")
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     print(f"A형 링크 설계 시작 → 결과 폴더: {out.resolve()}")

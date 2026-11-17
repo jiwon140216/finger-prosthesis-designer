@@ -209,11 +209,37 @@ class ATypeConfig:
         self.target.validate(self.motion)
         self.design.validate()
         self.optimizer.validate()
+        unknown = set(self.defaulted_finger_fields) - {f.name for f in fields(FingerDimensions)}
+        if unknown:
+            raise ConfigError(f"defaulted_finger_fields 에 알 수 없는 항목: {sorted(unknown)}")
+        lo, hi = self.crank_x_bounds()
+        if not lo < hi:
+            raise ConfigError(
+                f"크랭크 핀 x 범위가 비었습니다 ({lo:.1f} ~ {hi:.1f} mm). "
+                "design.crank_x_range_frac 또는 링 자리 길이 D05 를 확인하세요."
+            )
         return self
+
+    @property
+    def ring_zone_measured(self) -> bool:
+        return "ring_zone_length" not in self.defaulted_finger_fields
+
+    def crank_x_bounds(self) -> tuple[float, float]:
+        """크랭크 핀 x 범위 [mm] (P 프레임, PIP 중심 기준).
+
+        근위 링·옆판 위에 있어야 하므로 D01 비율로 정하고, 링 자리 길이 D05 를 실제로 쟀다면
+        손가락 뿌리 주름(물갈퀴)보다 몸쪽으로는 못 가게 -D05 로도 제한한다 (기본값이면 제한하지 않음).
+        """
+        f, frac = self.finger, self.design.crank_x_range_frac
+        lo, hi = frac[0] * f.proximal_length, frac[1] * f.proximal_length
+        if self.ring_zone_measured:
+            lo = max(lo, -f.ring_zone_length)
+        return lo, hi
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
-        d.pop("defaulted_finger_fields", None)
+        # 어떤 치수가 실측이 아니었는지 함께 저장 (다시 불러와도 '기본값' 표시가 유지되도록)
+        d["defaulted_finger_fields"] = list(self.defaulted_finger_fields)
         d["target"]["table"] = [list(p) for p in self.target.table]
         d["design"]["crank_x_range_frac"] = list(self.design.crank_x_range_frac)
         d["design"]["rocker_x_range_frac"] = list(self.design.rocker_x_range_frac)
@@ -300,12 +326,21 @@ def config_from_dict(raw: dict[str, Any]) -> ATypeConfig:
         raise ConfigError("설정 최상위는 '항목: 값' 형태(dict)여야 합니다")
     raw = dict(raw)
     raw.pop("units", None)  # 문서화용 항목
+    # result.json 의 config 를 다시 쓸 때: 이전에 기본값이었던 치수 목록 (사람이 쓰는 YAML 에는 보통 없음)
+    prev_defaulted = raw.pop("defaulted_finger_fields", None) or []
+    if not isinstance(prev_defaulted, (list, tuple)) or not all(isinstance(v, str) for v in prev_defaulted):
+        raise ConfigError("defaulted_finger_fields 는 항목 이름 목록이어야 합니다")
+    bad = set(prev_defaulted) - {f.name for f in fields(FingerDimensions)}
+    if bad:
+        raise ConfigError(f"defaulted_finger_fields 에 알 수 없는 항목: {sorted(bad)}")
     unknown = set(raw) - set(_SECTIONS)
     if unknown:
         raise ConfigError(f"알 수 없는 최상위 항목: {sorted(unknown)}")
     parts = {name: _build(cls, raw.get(name), name) for name, cls in _SECTIONS.items()}
     given = raw.get("finger") or {}
-    defaulted = tuple(f.name for f in fields(FingerDimensions) if f.name not in given)
+    defaulted = tuple(
+        f.name for f in fields(FingerDimensions) if f.name not in given or f.name in prev_defaulted
+    )
     return ATypeConfig(**parts, defaulted_finger_fields=defaulted).validate()
 
 
@@ -321,4 +356,6 @@ def load_config(path: str | Path) -> ATypeConfig:
 
 
 def default_config() -> ATypeConfig:
-    return ATypeConfig().validate()
+    """모든 치수가 기본값(실측 아님)인 설정."""
+    all_fields = tuple(f.name for f in fields(FingerDimensions))
+    return ATypeConfig(defaulted_finger_fields=all_fields).validate()
