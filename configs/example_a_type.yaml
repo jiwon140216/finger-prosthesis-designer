@@ -82,5 +82,5 @@ parts:                     # 3D 모델·강도 계산용 부품 치수 [mm]
 analysis:
   required_safety_factor: 2.0   # 출력 부품 안전계수 목표
   tip_force_angle_deg: 0        # 0 = 손끝 바닥에 수직인 집기 반력
-  fem_mesh_size_mm: 1.0         # FEM 요소 크기
-  fem_hole_mesh_size_mm: 0.35   # 핀 구멍 주변 요소 크기
+  fem_mesh_size_mm: 2.0         # FEM 요소 크기 (작을수록 정확·느림)
+  fem_hole_mesh_size_mm: 0.4    # 핀 구멍 주변 요소 크기

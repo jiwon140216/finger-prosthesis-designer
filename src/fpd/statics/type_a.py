@@ -30,6 +30,7 @@
     좌굴(압축일 때) P_cr = π² E I_min / L²,  I_min = min(w t³, t w³)/12  (양끝 핀, K = 1)
 핀 (스테인리스, 1면 전단 가정)   τ = 4P / (π d²)
 옆판·귀 구멍 (두께 t_p, 보스 반지름 e)   지압 P/(d t_p), 전단 찢김 P / (2 (e − d/2) t_p)
+소켓 옆판 외팔 (소켓 끝 → O4, 길이 l, 뿌리 판 높이 h)   σ = 6 P l / (t_p h²)
 끝마디 뿌리 굽힘 (속이 찬 타원 단면, 반높이 a, 반폭 c)
     M = F cos α · (D18 − x_s),   σ = M a / I,  I = π c a³ / 4   ⇒ σ = 4M / (π c a²)
 """
@@ -40,6 +41,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from ..cad.layout import distal_body_start_mm, layout
 from ..config import ATypeConfig
 from ..geometry import rotate
 from ..kinematics.type_a import ATypeDesign, simulate
@@ -50,11 +52,6 @@ def cross2(a, b):
     a = np.asarray(a, dtype=float)
     b = np.asarray(b, dtype=float)
     return a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]
-
-
-def distal_body_start_mm(cfg: ATypeConfig) -> float:
-    """끝마디 몸통이 시작하는 D 프레임 x (DIP 힌지 보스 바로 앞). 3D 모델과 같은 값."""
-    return cfg.parts.boss_radius_mm + 1.0
 
 
 @dataclass
@@ -239,6 +236,11 @@ def strength_checks(
     add("끝마디 귀 (O4 구멍)", "전단 찢김", "P/(2(e−d/2)t_p)", P_o4 / (2 * (e_boss - d / 2) * tp), Ssh)
     add("중간 소켓 옆판 (O4 구멍)", "지압", "P/(d·t_p)", P_o4 / (d * tp), S)
     add("중간 소켓 옆판 (O2 구멍)", "지압", "P/(d·t_p)", P_o2 / (d * tp), S)
+    # 1층 옆판이 소켓 끝에서 O4 까지 외팔보로 뻗은 부분 (힘 방향과 무관하게 전부 굽힘으로 보는 보수적 가정)
+    lay = layout(design, cfg)
+    arm = max(float(design.dip_pivot[0]) - lay.socket_end, 0.0)
+    h_root = lay.socket_plate_root_depth()
+    add("중간 소켓 옆판 (O4 쪽 외팔)", "굽힘", "6·P·l/(t_p·h²)", 6 * P_o4 * arm / (tp * h_root**2), S)
 
     # 끝마디 뿌리 굽힘 (속이 찬 타원 단면)
     xs = distal_body_start_mm(cfg)

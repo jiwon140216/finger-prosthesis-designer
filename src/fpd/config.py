@@ -234,8 +234,8 @@ class PartSettings:
 class AnalysisSettings:
     required_safety_factor: float = 2.0  # 출력 부품 정적 안전계수 목표 (FDM 이방성·결함을 감안)
     tip_force_angle_deg: float = 0.0  # 손끝 하중 방향: 0 = 손끝 바닥면에 수직(손등 쪽으로 미는 집기 반력), + 면 손끝→몸쪽 성분
-    fem_mesh_size_mm: float = 1.0  # FEM 기본 요소 크기
-    fem_hole_mesh_size_mm: float = 0.35  # 핀 구멍 주변 요소 크기 (응력 집중)
+    fem_mesh_size_mm: float = 2.0  # FEM 기본 요소 크기 (끝마디 몸통 등 응력이 낮은 곳)
+    fem_hole_mesh_size_mm: float = 0.4  # 핀 구멍 주변 요소 크기 (응력 집중)
 
     def validate(self) -> None:
         if self.required_safety_factor < 1.0:
