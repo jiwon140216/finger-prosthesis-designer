@@ -1,0 +1,56 @@
+# A형(PIP 구동) 손가락 의수 설계 입력 예시
+# 단위: 길이 mm, 각도 deg
+# 치수 12곳은 팀 정의 전 '임시 정의' 입니다 (docs/dimensions_12.md 참고). 값은 성인 검지 대략치.
+
+finger:
+  # --- 다친 손가락 (환측) ---
+  proximal_length: 42.0   # D1  MCP 중심 → PIP 중심
+  proximal_width: 19.0    # D2  근위지골 중간 폭 (좌우)
+  proximal_height: 17.0   # D3  근위지골 중간 높이 (손등-손바닥)
+  pip_width: 20.0         # D4  PIP 관절 폭
+  pip_height: 18.0        # D5  PIP 관절 높이
+  stump_length: 12.0      # D6  PIP 중심 → 잔존 중간마디 끝
+  stump_width: 17.0       # D7  잔존부 폭
+  stump_height: 15.0      # D8  잔존부 높이
+  # --- 반대손 같은 손가락 (건측) ---
+  middle_length: 25.0     # D9  PIP 중심 → DIP 중심
+  distal_length: 21.0     # D10 DIP 중심 → 손끝
+  dip_width: 17.0         # D11 DIP 관절 폭
+  dip_height: 15.0        # D12 DIP 관절 높이
+
+motion:
+  pip_min_deg: 0          # 남은 PIP 관절의 굽힘 범위 (측정값)
+  pip_max_deg: 100
+
+target:
+  mode: ratio             # ratio: DIP = ratio x PIP / table: 반대손 측정값 보간
+  ratio: 0.6667           # 반대손 측정이 없을 때 문헌 근사 (DIP ≈ 2/3 PIP)
+  # mode: table 일 때 반대손에서 잰 (PIP, DIP) 쌍. PIP 범위 전체를 덮어야 함.
+  # table: [[0, 0], [20, 10], [40, 24], [60, 38], [80, 52], [100, 66]]
+  tolerance_deg: 5.0      # 목표 ±5°
+
+design:
+  min_transmission_deg: 40   # 전달각 하한
+  shell_margin_mm: 2.0       # 손가락 표면 밖으로 허용하는 껍데기·링크 두께
+  min_crank_mm: 6.0          # 크랭크 |O2A| 하한 (PIP 힌지 보스와 핀 보스 간섭 방지)
+  min_rocker_mm: 5.0         # 로커 |O4B| 하한
+  pivot_clearance_mm: 3.0    # 커플러와 힌지 중심 최소 거리 (링크가 힌지와 같은 층일 때)
+  dip_min_deg: -5
+  dip_max_deg: 95
+  crank_x_range_frac: [-0.5, 0.0]    # 크랭크 핀 x 범위 / D1 (0 = PIP 중심. 양수면 PIP 너머로 뻗은 돌기)
+  rocker_x_range_frac: [-0.6, 0.4]   # 로커 핀 x 범위 (음수 x D9, 양수 x D10)
+  dip_end_clearance_mm: 4.0          # 잔존부 끝 → DIP 힌지 최소 거리
+
+optimizer:
+  seed: 0
+  n_samples: 41
+  starts_per_family: 1
+  maxiter: 150
+  popsize: 15
+  top_k: 3
+  dedupe_mm: 0.5
+  robustness_weight: 2.0               # 0 이면 공칭 오차만 최소화
+  alt_robustness_weights: [0.0, 6.0]   # 대안: 정확도 우선 / 공차 강건 우선
+  tolerance_sigma_mm: 0.2              # 제작 공차 가정 (FDM 핀 위치 오차)
+  tolerance_samples: 300
+  coupler_adjust_range_mm: 1.0         # 조립 후 커플러 길이 조절 가능 범위 ±
