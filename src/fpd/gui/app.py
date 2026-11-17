@@ -306,36 +306,57 @@ def opengl_ok() -> tuple[bool, str]:
 
 
 class View3D(QWidget):
+    """3D 화면. VTK 창(QtInteractor)은 처음 그릴 때 만든다 (시작을 빠르게, 안 쓰는 탭의 OpenGL 창을 만들지 않게).
+    OpenGL 을 못 쓰면 같은 자리에 matplotlib 정지 그림(fallback)을 보여 준다."""
+
     def __init__(self, enable_3d: bool, parent=None):
         super().__init__(parent)
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
+        self._lay = QVBoxLayout(self)
+        self._lay.setContentsMargins(0, 0, 0, 0)
         self.plotter = None
-        self.fallback = None
         self.reason = ""
-        if enable_3d and os.environ.get("FPD_NO_3D") != "1":
-            ok, why = opengl_ok()
-            if not ok:
-                self.reason = f"이 PC 에서 3D 가속(OpenGL 3.2 이상)을 쓸 수 없어 정지 그림으로 보여 줍니다 ({why})"
-            else:
-                try:
-                    from pyvistaqt import QtInteractor
+        self._want_3d = bool(enable_3d and os.environ.get("FPD_NO_3D") != "1")
+        if not self._want_3d:
+            self.reason = "3D 화면 꺼짐 (--no-3d)"
+        self.fallback = ImageView("")
+        self.fallback.setWordWrap(True)
+        self.fallback.setMinimumSize(400, 300)
+        self._lay.addWidget(self.fallback)
 
-                    self.plotter = QtInteractor(self)
-                    self.plotter.set_background("white")
-                    lay.addWidget(self.plotter.interactor)
-                except Exception as e:  # noqa: BLE001
-                    self.reason = f"3D 화면을 열 수 없어 정지 그림으로 보여 줍니다 ({e.__class__.__name__}: {e})"
-                    self.plotter = None
+    @property
+    def uses_3d(self) -> bool:
+        return self.ensure() is not None
+
+    def ensure(self):
+        """VTK 창을 (필요하면 만들어) 돌려준다. 못 쓰면 None (정지 그림 모드)."""
+        if self.plotter is not None or not self._want_3d:
+            return self.plotter
+        ok, why = opengl_ok()
+        if not ok:
+            self.reason = f"이 PC 에서 3D 가속(OpenGL 3.2 이상)을 쓸 수 없어 정지 그림으로 보여 줍니다 ({why})"
+        else:
+            try:
+                from pyvistaqt import QtInteractor
+
+                self.plotter = QtInteractor(self)
+                self.plotter.set_background("white")
+                self.fallback.hide()
+                self._lay.addWidget(self.plotter.interactor)
+            except Exception as e:  # noqa: BLE001
+                self.reason = f"3D 화면을 열 수 없어 정지 그림으로 보여 줍니다 ({e.__class__.__name__}: {e})"
+                self.plotter = None
         if self.plotter is None:
-            self.fallback = ImageView(self.reason or "3D 화면 꺼짐 (정지 그림 모드)")
-            self.fallback.setWordWrap(True)
-            self.fallback.setMinimumSize(400, 300)
-            lay.addWidget(self.fallback)
+            self._want_3d = False
+            self.fallback.setText(self.reason)
+        return self.plotter
 
     def close_plotter(self):
+        """창을 닫기 전에 VTK 렌더 창을 먼저 정리한다 (Windows 에서 Qt 가 먼저 사라지면 종료 때 비정상 종료)."""
         if self.plotter is not None:
-            self.plotter.close()
+            try:
+                self.plotter.close()
+            finally:
+                self.plotter = None
 
 
 def _mpl_surface(tris_xyz: list[np.ndarray], colors: list, path: Path, title: str, cbar=None) -> Path:
@@ -763,8 +784,10 @@ class MainWindow(QMainWindow):
         self.pip_slider.blockSignals(False)
         self.pip_slider.setEnabled(True)
         # 정지 그림 모드는 한 장 그리는 데 1초 가까이 걸리므로 슬라이더를 놓을 때만 다시 그린다
-        self.pip_slider.setTracking(self.view3d.plotter is not None)
-        p = self.view3d.plotter
+        p = self.view3d.ensure()
+        self.pip_slider.setTracking(p is not None)
+        if p is None and self.view3d.reason:
+            self.say(self.view3d.reason)
         self._actors = {}
         if p is not None:
             import pyvista as pv
@@ -806,7 +829,7 @@ class MainWindow(QMainWindow):
             for name, (actor, fr) in self._actors.items():
                 actor.user_matrix = mats[fr]
             p.render()
-        elif self.view3d.fallback is not None:
+        else:
             tris, cols = [], []
             for _, v, t, fr, col in self.cad_meshes:
                 vh = (np.c_[v, np.ones(len(v))] @ mats[fr].T)[:, :3]
@@ -854,7 +877,7 @@ class MainWindow(QMainWindow):
         pf = self.fem_results[max(self.fem_sel.currentIndex(), 0)]
         r = pf.result
         strength = pf.material.strength_mpa
-        p = self.viewfem.plotter
+        p = self.viewfem.ensure()
         if p is not None:
             import pyvista as pv
 
@@ -870,7 +893,7 @@ class MainWindow(QMainWindow):
             p.view_vector((0.4, 0.5, 1.0), viewup=(0, 1, 0))
             p.reset_camera()
             p.render()
-        elif self.viewfem.fallback is not None:
+        else:
             import matplotlib.cm as cm
             import matplotlib.colors as mcolors
 
@@ -1001,8 +1024,12 @@ def _yaml_dump(cfg: ATypeConfig) -> str:
     import yaml
 
     d = cfg.to_dict()
-    d.pop("defaulted_finger_fields", None)
-    return "# 창 프로그램에서 저장한 입력 (단위: mm, deg)\n" + yaml.safe_dump(d, allow_unicode=True, sort_keys=False)
+    head = "# 창 프로그램에서 저장한 입력 (단위: mm, deg)\n"
+    if d.get("defaulted_finger_fields"):
+        head += "# defaulted_finger_fields: 실측하지 않고 기본값을 쓴 치수. 실측했으면 값을 고치고 이 목록에서 지우세요.\n"
+    else:
+        d.pop("defaulted_finger_fields", None)
+    return head + yaml.safe_dump(d, allow_unicode=True, sort_keys=False)
 
 
 def main(argv=None) -> int:
@@ -1022,21 +1049,40 @@ def main(argv=None) -> int:
     w.show()
     smoke = os.environ.get("FPD_SMOKE_EXIT")
     if smoke:
-        # 자동 빌드 시험용: 창이 뜬 뒤 시작 시간과 3D 모드를 파일에 쓰고 바로 끝낸다
-        import time
-
-        from PySide6.QtCore import QTimer
-
-        shown = time.time()
-
-        def _done():
-            mode = "3D(VTK)" if w.view3d.plotter is not None else f"정지 그림 ({w.view3d.reason})"
-            Path(smoke).write_text(f"window_shown_epoch={shown:.2f}\nview={mode}\n", encoding="utf-8")
-            w.grab().save(str(Path(smoke).with_suffix(".png")))
-            w.close()
-
-        QTimer.singleShot(1500, _done)
+        _smoke_test(app, w, Path(smoke))
     return app.exec()
+
+
+def _smoke_test(app, w: MainWindow, out: Path) -> None:
+    """자동 빌드 시험용: 창이 뜬 뒤 3D 화면(VTK)까지 실제로 한 번 그리고, 단계마다 기록하며 창을 닫는다.
+    어느 단계에서 죽는지 out 파일로 알 수 있다."""
+    import time
+
+    from PySide6.QtCore import QTimer
+
+    shown = time.time()
+    out.write_text(f"window_shown_epoch={shown:.2f}\n", encoding="utf-8")
+
+    def mark(msg: str):
+        with open(out, "a", encoding="utf-8") as fh:
+            fh.write(msg + "\n")
+
+    def _done():
+        p = w.view3d.ensure()
+        mark(f"view={'3D(VTK)' if p is not None else '정지 그림 (' + w.view3d.reason + ')'}")
+        if p is not None:
+            import pyvista as pv
+
+            p.add_mesh(pv.Sphere(radius=5.0), color="#2a78d6")
+            p.render()
+            mark("vtk_render=ok")
+        app.processEvents()
+        w.grab().save(str(out.with_suffix(".png")))
+        mark("grab=ok")
+        w.close()
+        mark("close=ok")
+
+    QTimer.singleShot(1500, _done)
 
 
 if __name__ == "__main__":

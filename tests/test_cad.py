@@ -113,3 +113,21 @@ def test_distal_fem_is_balanced():
     assert r.result.load_imbalance < 0.01
     assert r.result.residual_reaction_ratio < 1e-6
     assert np.isfinite(r.result.max_von_mises) and r.result.max_von_mises > 0
+
+
+@pytest.mark.slow
+def test_distal_fem_single_coupler_puts_load_on_one_lug():
+    """Codex 리뷰: 커플러가 한쪽(link_sides=1)이면 +z 귀가 커플러 힘을 다 받고, 모멘트까지 평형이어야 한다."""
+    import dataclasses
+
+    from fpd.fem.parts import distal_fem
+
+    coarse = dataclasses.replace(CFG.analysis, fem_mesh_size_mm=3.0, fem_hole_mesh_size_mm=0.6)
+    one = dataclasses.replace(CFG, parts=dataclasses.replace(CFG.parts, link_sides=1), analysis=coarse).validate()
+    r = distal_fem(D, one, LOAD_CASE_BY_KEY["functional"])
+    assert "B 핀 −z" not in r.loads and "B 핀 +z" in r.loads
+    assert np.linalg.norm(r.loads["O4 핀 +z"]) > 2 * np.linalg.norm(r.loads["O4 핀 −z"])
+    total = sum(r.loads.values())
+    assert np.linalg.norm(total) < 1e-9 * max(np.linalg.norm(v) for v in r.loads.values())
+    assert r.result.load_imbalance < 0.01  # 힘·모멘트 모두
+    assert r.result.residual_reaction_ratio < 1e-6

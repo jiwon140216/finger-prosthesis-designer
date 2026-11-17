@@ -100,3 +100,32 @@ def test_mesh_volume_matches_cad():
     p, t = m.points, m.tets
     vol = np.abs(np.einsum("ij,ij->i", p[t[:, 1]] - p[t[:, 0]], np.cross(p[t[:, 2]] - p[t[:, 0]], p[t[:, 3]] - p[t[:, 0]]))).sum() / 6
     assert vol == pytest.approx(shape.Volume(), rel=0.01)
+
+
+def test_moment_imbalance_is_rejected():
+    """Codex 리뷰: 합력은 0 이지만 합모멘트가 남는 하중(짝힘)을 관성 경감이 조용히 가리면 안 된다."""
+    L, h, t = 20.0, 4.0, 4.0
+    mdl = LinearElasticModel(_beam(2, L, h, t), E, NU)
+    left = mdl.boundary_facets(lambda x: np.isclose(x[0], 0.0))
+    right = mdl.boundary_facets(lambda x: np.isclose(x[0], L))
+    couple = [SurfaceLoad(left, np.array([0.0, 50.0, 0.0])), SurfaceLoad(right, np.array([0.0, -50.0, 0.0]))]  # 합력 0, 짝힘 1 N·m
+    with pytest.raises(RuntimeError, match="모멘트 불평형"):
+        mdl.solve(None, couple, free_body=True)
+    # 평형인 하중(양끝 인장)은 통과하고 불평형이 0 에 가깝다
+    ok = mdl.solve(None, [SurfaceLoad(left, np.array([-50.0, 0.0, 0.0])), SurfaceLoad(right, np.array([50.0, 0.0, 0.0]))], free_body=True)
+    assert ok.load_imbalance < 1e-9
+
+
+def test_facet_normals_point_outward():
+    """Codex 리뷰: 면 법선은 메쉬 꼭짓점 번호와 상관없이 바깥 방향이어야 한다 (손끝 패드 선택에 씀)."""
+    from fpd.fem.parts import _facet_normals
+
+    L, h, t = 20.0, 4.0, 4.0
+    mdl = LinearElasticModel(_beam(2, L, h, t), E, NU)
+    f = mdl.mesh.boundary_facets()
+    n = _facet_normals(mdl, f)
+    c = mdl.mesh.p[:, mdl.mesh.facets[:, f]].mean(axis=1).T
+    centre = np.array([L / 2, 0.0, 0.0])
+    assert np.all(np.einsum("ij,ij->i", n, c - centre) > 0)
+    bottom = mdl.boundary_facets(lambda x: np.isclose(x[1], -h / 2))
+    assert np.allclose(_facet_normals(mdl, bottom), [0.0, -1.0, 0.0])

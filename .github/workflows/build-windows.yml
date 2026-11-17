@@ -63,17 +63,20 @@ jobs:
           "onedir fpd.exe selftest: exit=$code, $([math]::Round($sw.Elapsed.TotalSeconds,1)) s" | Tee-Object -Append reports\timings.txt
           if ($code -ne 0) { Get-Content reports\selftest_exe\selftest.log -Tail 60; exit $code }
 
-      - name: GUI exe starts (no GPU on runner → fallback view expected)
+      - name: GUI exe starts, draws 3D and closes cleanly
         run: |
           $env:FPD_SMOKE_EXIT = "$PWD\reports\gui_onedir.txt"
           $t0 = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() / 1000.0
           $p = Start-Process -FilePath "dist\$env:APP\$env:APP.exe" -PassThru -Wait
           $t1 = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() / 1000.0
-          if (!(Test-Path $env:FPD_SMOKE_EXIT)) { Get-Content "$env:LOCALAPPDATA\$env:APP\last_run.log" -Tail 80; throw "창이 뜨지 않았습니다 (exit=$($p.ExitCode))" }
+          Copy-Item "$env:LOCALAPPDATA\$env:APP\last_run.log" reports\gui_onedir_last_run.log -ErrorAction SilentlyContinue
+          "--- smoke ---"; Get-Content $env:FPD_SMOKE_EXIT -ErrorAction SilentlyContinue
+          "--- last_run.log ---"; Get-Content reports\gui_onedir_last_run.log -Tail 60 -ErrorAction SilentlyContinue
+          if (!(Test-Path $env:FPD_SMOKE_EXIT)) { throw "창이 뜨지 않았습니다 (exit=$($p.ExitCode))" }
           $shown = [double]((Get-Content $env:FPD_SMOKE_EXIT | Select-String 'window_shown_epoch=').ToString().Split('=')[1])
           "onedir GUI: window shown after $([math]::Round($shown - $t0,1)) s, exit=$($p.ExitCode), total $([math]::Round($t1 - $t0,1)) s" | Tee-Object -Append reports\timings.txt
-          Get-Content $env:FPD_SMOKE_EXIT
-          if ($p.ExitCode -ne 0) { exit 1 }
+          if ($p.ExitCode -ne 0) { throw "창 프로그램이 비정상 종료 (exit=$($p.ExitCode))" }
+          if (!(Select-String -Path $env:FPD_SMOKE_EXIT -Pattern 'main_returned=0' -Quiet)) { throw "정상 종료 기록 없음" }
 
       - name: Zip onedir
         run: |
@@ -94,6 +97,8 @@ jobs:
           $env:FPD_SMOKE_EXIT = "$PWD\reports\gui_mesa.txt"
           $p = Start-Process -FilePath "dist\mesa_test\$env:APP.exe" -PassThru -Wait
           Get-Content $env:FPD_SMOKE_EXIT
+          "mesa GUI: exit=$($p.ExitCode)" | Tee-Object -Append reports\timings.txt
+          Remove-Item Env:FPD_SMOKE_EXIT
           $p = Start-Process -FilePath "dist\mesa_test\$env:APP.exe" -ArgumentList "--selftest","reports\selftest_render","--render" -PassThru -Wait
           "mesa render selftest: exit=$($p.ExitCode)" | Tee-Object -Append reports\timings.txt
           if ($p.ExitCode -ne 0) { Get-Content reports\selftest_render\selftest.log -Tail 60; exit 1 }
@@ -112,7 +117,7 @@ jobs:
             $p = Start-Process -FilePath "dist_onefile\$env:APP.exe" -PassThru -Wait
             if (!(Test-Path $env:FPD_SMOKE_EXIT)) { throw "onefile 창이 뜨지 않았습니다 (exit=$($p.ExitCode))" }
             $shown = [double]((Get-Content $env:FPD_SMOKE_EXIT | Select-String 'window_shown_epoch=').ToString().Split('=')[1])
-            "onefile GUI launch ${i}: window shown after $([math]::Round($shown - $t0,1)) s" | Tee-Object -Append reports\timings.txt
+            "onefile GUI launch ${i}: window shown after $([math]::Round($shown - $t0,1)) s, exit=$($p.ExitCode)" | Tee-Object -Append reports\timings.txt
           }
 
       - name: "Upload reports (작은 파일 - 자체 시험 기록·시간·화면)"

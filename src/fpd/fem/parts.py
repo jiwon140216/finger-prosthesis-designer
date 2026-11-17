@@ -63,10 +63,20 @@ class PartFEM:
 
 
 def _facet_normals(model: LinearElasticModel, facets: np.ndarray) -> np.ndarray:
+    """경계 면의 **바깥 방향** 단위 법선 (n, 3).
+
+    skfem 의 면 꼭짓점 순서는 번호순 정렬이라 외적 부호가 메쉬 번호에 따라 바뀐다.
+    면에 붙은 사면체의 중심에서 멀어지는 쪽으로 부호를 맞춘다."""
     m = model.mesh
     p = m.p[:, m.facets[:, facets]]  # (3, 3, n)
     n = np.cross((p[:, 1] - p[:, 0]).T, (p[:, 2] - p[:, 0]).T)
-    return n / np.linalg.norm(n, axis=1, keepdims=True)
+    n /= np.linalg.norm(n, axis=1, keepdims=True)
+    tet = m.f2t[0, facets]
+    tet_c = m.p[:, m.t[:, tet]].mean(axis=1).T  # (n, 3)
+    face_c = p.mean(axis=1).T
+    flip = np.einsum("ij,ij->i", n, face_c - tet_c) < 0
+    n[flip] *= -1.0
+    return n
 
 
 def hole_facets(model: LinearElasticModel, center, r: float, zmin: float = -np.inf, zmax: float = np.inf, tol: float = 0.12):
@@ -145,17 +155,23 @@ def distal_fem(design: ATypeDesign, cfg: ATypeConfig, load_case: LoadCase, mesh:
     to_D = lambda v: rotate(np.asarray(v, dtype=float), dip)  # M → D 벡터 (R(+φ))
     f_cu = to_D(lf.coupler_force_n[i] * lf.coupler_dir_M[i])
     f_tip = to_D(lf.tip_force_M[i])
-    sides = (1.0, -1.0)
+    # 커플러가 걸리는 귀: 양쪽(2) 이면 반씩, 한쪽(1) 이면 +z 귀에 전부 (3D 모델과 같게)
+    n_sides = cfg.parts.link_sides
+    if n_sides not in (1, 2):
+        raise ValueError("parts.link_sides 는 1 또는 2 여야 합니다")
+    side_z = {+1: (L.z2 - 0.05, L.z2o + 0.05), -1: (-L.z2o - 0.05, -L.z2 + 0.05)}
+    b_share = {+1: 1.0, -1: 0.0} if n_sides == 1 else {+1: 0.5, -1: 0.5}
     loads: list[SurfaceLoad] = []
     named: dict[str, np.ndarray] = {}
-    o4_holes = [hole_facets(model, (0.0, 0.0), r, L.z2 - 0.05, L.z2o + 0.05),
-                hole_facets(model, (0.0, 0.0), r, -L.z2o - 0.05, -L.z2 + 0.05)]
-    for s in sides:
-        zr = (L.z2 - 0.05, L.z2o + 0.05) if s > 0 else (-L.z2o - 0.05, -L.z2 + 0.05)
-        fb = hole_facets(model, design.rocker_pin, r, *zr)
-        F = np.array([*f_cu / 2.0, 0.0])
-        loads.append(SurfaceLoad(fb, F, "bearing", tuple(design.rocker_pin), f"B 핀 {'+' if s > 0 else '−'}z"))
-        named[loads[-1].name] = F
+    o4_holes = {s: hole_facets(model, (0.0, 0.0), r, *side_z[s]) for s in (+1, -1)}
+    b_force = {}
+    for s in (+1, -1):
+        b_force[s] = np.array([*(f_cu * b_share[s]), 0.0])
+        if b_share[s] == 0.0:
+            continue
+        fb = hole_facets(model, design.rocker_pin, r, *side_z[s])
+        loads.append(SurfaceLoad(fb, b_force[s], "bearing", tuple(design.rocker_pin), f"B 핀 {'+' if s > 0 else '−'}z"))
+        named[loads[-1].name] = b_force[s]
     # 손끝 바닥(손바닥 쪽) 패드: 끝 5 mm, 법선이 손바닥 쪽
     Ld = cfg.finger.distal_length
 
@@ -176,13 +192,16 @@ def distal_fem(design: ATypeDesign, cfg: ATypeConfig, load_case: LoadCase, mesh:
     Ft = Ft * scale
     loads.append(SurfaceLoad(pf, Ft, "uniform", name="손끝 집기 하중"))
     named["손끝 집기 하중"] = Ft
-    R4 = -(sum(ld.force for ld in loads))
-    for k, fc in enumerate(o4_holes):
-        loads.append(SurfaceLoad(fc, R4 / 2.0, "bearing", (0.0, 0.0), f"O4 핀 {'+' if k == 0 else '−'}z"))
-        named[loads[-1].name] = R4 / 2.0
+    # O4 반력: 각 귀가 자기 쪽 B 힘과 패드 힘의 절반을 받는다 (패드는 z=0 대칭, 두 귀는 ±z 대칭이라
+    # 이렇게 나누면 x·y 축 모멘트도 평형. 한쪽 커플러면 +z 귀가 커플러 힘을 다 받음)
+    for s in (+1, -1):
+        R = -(b_force[s] + Ft / 2.0)
+        loads.append(SurfaceLoad(o4_holes[s], R, "bearing", (0.0, 0.0), f"O4 핀 {'+' if s > 0 else '−'}z"))
+        named[loads[-1].name] = R
     res = model.solve(None, loads, free_body=True)
     notes = [
-        f"PIP {lf.pip_deg[i]:.0f}° / DIP {lf.dip_deg[i]:.0f}°, 커플러 {lf.coupler_force_n[i]:+.1f} N (+압축)",
+        f"PIP {lf.pip_deg[i]:.0f}° / DIP {lf.dip_deg[i]:.0f}°, 커플러 {lf.coupler_force_n[i]:+.1f} N (+압축)"
+        + (", 한쪽 커플러: +z 귀가 전부 받음" if n_sides == 1 else ""),
         f"손끝 패드 하중 {np.linalg.norm(Ft):.1f} N (손끝점 기준 {load_case.tip_force_n:.0f} N 을 패드 중심 모멘트로 환산, ×{scale:.2f})",
     ]
     return PartFEM("끝마디", load_case, res, float(lf.pip_deg[i]), named, cfg.analysis.required_safety_factor, notes)

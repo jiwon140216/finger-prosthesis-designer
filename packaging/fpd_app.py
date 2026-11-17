@@ -81,7 +81,19 @@ def main() -> int:
     sys.excepthook = _excepthook_gui(log_path)
     from fpd.gui.app import main as gui_main
 
-    return gui_main(argv)
+    rc = gui_main(argv)
+    # 창을 닫은 뒤 파이썬 인터프리터 정리 단계에서 VTK·Qt 객체가 정해지지 않은 순서로 지워지며
+    # Windows 에서 접근 위반으로 죽는 경우가 있다. 저장할 것은 이미 다 저장했으므로 바로 끝낸다.
+    print(f"창 프로그램 종료 (코드 {rc})", file=sys.stderr, flush=True)
+    smoke = os.environ.get("FPD_SMOKE_EXIT")
+    if smoke:
+        with open(smoke, "a", encoding="utf-8") as fh:
+            fh.write(f"main_returned={rc}\n")
+    try:
+        sys.stdout.flush()
+        sys.stderr.flush()
+    finally:
+        os._exit(int(rc or 0))
 
 
 if __name__ == "__main__":

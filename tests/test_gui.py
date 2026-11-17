@@ -96,4 +96,6 @@ def test_design_then_cad_flow(qapp, tmp_path):
 
     again = load_config(out / "input.yaml")  # 저장한 입력을 다시 열 수 있어야 함
     assert again.finger == w.cfg.finger and again.parts == w.cfg.parts and again.optimizer == w.cfg.optimizer
+    # Codex 리뷰: 실측하지 않은(기본값) 치수 표시도 저장·재로딩 후 그대로
+    assert set(again.defaulted_finger_fields) == set(w.cfg.defaulted_finger_fields) and again.defaulted_finger_fields
     w.close()

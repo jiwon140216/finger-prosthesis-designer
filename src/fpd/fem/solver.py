@@ -50,7 +50,7 @@ class FEMResult:
     solver: str
     load_magnitude: float = 0.0  # 각 하중 합력 크기의 합 [N]
     free_body: bool = False
-    load_imbalance: float = 0.0  # 자유물체 해석에서 관성 경감으로 상쇄한 합력 / 하중 크기
+    load_imbalance: float = 0.0  # 관성 경감으로 상쇄한 불평형: max(합력/하중 크기, 합모멘트/(하중 크기×부품 길이))
     notes: list[str] = field(default_factory=list)
 
     @property
@@ -203,9 +203,16 @@ class LinearElasticModel:
         c = np.linalg.solve(Phi.T @ MPhi, r)
         f2 = f - MPhi @ c
         mag = sum(np.linalg.norm(ld.force) for ld in loads)
-        imbalance = float(np.linalg.norm(r[:3]) / max(mag, 1e-30))
+        # 힘 불평형 / 하중 크기,  모멘트 불평형 / (하중 크기 × 부품 대표 길이). 둘 중 큰 값
+        p = self.mesh.p
+        length = float(np.linalg.norm(p.max(axis=1) - p.min(axis=1)))
+        imb_f = float(np.linalg.norm(r[:3]) / max(mag, 1e-30))
+        imb_m = float(np.linalg.norm(r[3:]) / max(mag * length, 1e-30))
+        imbalance = max(imb_f, imb_m)
         if imbalance > 0.05:
-            raise RuntimeError(f"하중이 평형이 아닙니다 (불평형 {imbalance:.1%}). 하중 설정을 확인하세요.")
+            raise RuntimeError(
+                f"하중이 평형이 아닙니다 (힘 불평형 {imb_f:.1%}, 모멘트 불평형 {imb_m:.1%}). 하중 설정을 확인하세요."
+            )
         return f2, imbalance
 
     def _three_two_one(self) -> np.ndarray:
