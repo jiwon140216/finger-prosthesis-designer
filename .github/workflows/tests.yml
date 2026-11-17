@@ -66,39 +66,37 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Create venv and install
-        shell: cmd
+      - name: Create venv and install (PowerShell, README 2단계와 같은 명령)
+        shell: pwsh
         run: |
-          mkdir reports
-          python -m venv .venv || exit /b 1
-          call .venv\Scripts\activate.bat || exit /b 1
-          where python
-          python --version
-          python -m pip install --upgrade pip || exit /b 1
-          if "${{ matrix.install }}"=="pinned" (
-            python -m pip install -r packaging\requirements-build.txt || exit /b 1
-            python -m pip install -e . --no-deps || exit /b 1
-          ) else (
-            python -m pip install -e ".[dev,all]" || exit /b 1
-          )
-          python -m pip check || exit /b 1
-          python -m pip freeze > reports\pip_freeze.txt
+          $PSNativeCommandUseErrorActionPreference = $true
+          mkdir reports | Out-Null
+          python -m venv .venv
+          .venv\Scripts\python --version
+          .venv\Scripts\python -m pip install --upgrade pip
+          if ("${{ matrix.install }}" -eq "pinned") {
+            .venv\Scripts\python -m pip install -r packaging\requirements-build.txt
+            .venv\Scripts\python -m pip install -e . --no-deps
+          } else {
+            .venv\Scripts\python -m pip install -e ".[dev,all]"
+          }
+          .venv\Scripts\python -m pip check
+          .venv\Scripts\python -m pip freeze > reports\pip_freeze.txt
+      - name: Selftest (cmd, README 2단계 마지막 줄)
+        shell: cmd
+        run: .venv\Scripts\python -m fpd selftest --out selftest_result
       - name: Design (CLI, 3D model)
         shell: cmd
         run: |
-          call .venv\Scripts\activate.bat
-          python -m fpd a-type configs\example_a_type.yaml --out "results\소스 실행" --quick --no-anim --cad || exit /b 1
+          .venv\Scripts\python -m fpd a-type configs\example_a_type.yaml --out "results\소스 실행" --quick --no-anim --cad || exit /b 1
           dir "results\소스 실행\cad"
-      - name: Selftest (design, strength, 3D, FEM)
+      - name: Update step is a no-op when nothing changed (README 3단계)
+        if: matrix.install == 'pinned'
         shell: cmd
-        run: |
-          call .venv\Scripts\activate.bat
-          python -m fpd selftest --out reports\selftest
+        run: .venv\Scripts\python -m pip install -r packaging\requirements-build.txt
       - name: Baseline compare (same dimensions and loads)
         shell: cmd
-        run: |
-          call .venv\Scripts\activate.bat
-          python -m fpd baseline --ref tests\golden\example_a_type.json --report reports\baseline_compare.md
+        run: .venv\Scripts\python -m fpd baseline --ref tests\golden\example_a_type.json --report reports\baseline_compare.md
       - name: GUI starts and closes cleanly
         shell: pwsh
         run: |
@@ -118,4 +116,6 @@ jobs:
         if: always()
         with:
           name: source-venv-${{ matrix.install }}
-          path: reports
+          path: |
+            reports
+            selftest_result

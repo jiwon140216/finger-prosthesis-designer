@@ -40,59 +40,84 @@
 코드가 바뀔 때마다 exe 를 새로 받을 필요 없이 `git pull` 만 하면 바로 최신 코드로 실행됩니다.
 exe 는 큰 단계가 끝날 때만 만듭니다. 아래 순서는 GitHub Windows 서버에서 새 가상환경으로 그대로 돌려 확인합니다
 (`.github/workflows/tests.yml` 의 `source-venv`).
-주석(`REM`)은 따로 한 줄씩 두었으니 블록째 복사해 붙여 넣어도 됩니다.
+아래 명령은 **명령 프롬프트(cmd)와 PowerShell 어디에 붙여 넣어도** 됩니다 (가상환경 활성화 없이 `.venv\Scripts\python` 을 직접 부름,
+주석 줄 없음). 붙여 넣은 뒤 마지막 줄이 실행되도록 Enter 를 한 번 더 누르세요.
 
-**처음 한 번**
+**0. 준비 (처음 한 번)**
 
-1. Python **3.12 64비트** 설치 (python.org 설치 프로그램, "Add python.exe to PATH" 체크).
-   고정 버전 목록은 3.12 에서 확인했습니다. 3.13 이상은 아직 확인 안 함.
-2. Git for Windows 설치 (기본값). 비공개 저장소라 처음 `git clone` 할 때 브라우저 GitHub 로그인 창이 뜹니다.
-3. 명령 프롬프트(cmd)에서:
+1. Python **3.12 64비트** (python.org → Windows installer (64-bit)). 설치 첫 화면에서 "Add python.exe to PATH" 체크.
+   확인: `py -3.12 --version` → `Python 3.12.x`. 3.13 이상은 아직 확인 안 함.
+2. Git for Windows (기본값으로 설치). 설치 뒤 cmd 창을 새로 열어야 `git` 이 잡힙니다.
+3. 비공개 저장소라 GitHub 계정이 저장소에 초대돼 있어야 합니다 (초대 메일 수락).
+
+**1. 받기 (처음 한 번)** — 처음 `git clone` 때 GitHub 로그인 창이 뜨면 "Sign in with your browser" 로 로그인.
+경로는 한글·공백·OneDrive 폴더를 피해 `C:\fpd` 를 권장합니다 (가상환경이 약 2 GB).
 
 ```bat
+mkdir C:\fpd
+cd C:\fpd
 git clone https://github.com/jiwon140216/finger-prosthesis-designer.git
-cd finger-prosthesis-designer
-REM 작업 브랜치 (PR 이 main 에 합쳐지면 다음 줄은 생략)
+```
+
+**2. 설치 (처음 한 번, 2~5분)** — 마지막 줄 자체 시험이 `== 결과: 모두 성공 ==` 으로 끝나면 됩니다.
+
+```bat
+cd C:\fpd\finger-prosthesis-designer
 git checkout claude/project-thread-166lh2
 py -3.12 -m venv .venv
-.venv\Scripts\activate
-python -m pip install --upgrade pip
-python -m pip install -r packaging\requirements-build.txt
-python -m pip install -e . --no-deps
-REM 설치 확인: 설계→강도→3D→FEM 을 작게 한 번 (1분 안팎, 마지막 줄 '모두 성공')
-python -m fpd selftest --out 시험결과
+.venv\Scripts\python -m pip install --upgrade pip
+.venv\Scripts\python -m pip install -r packaging\requirements-build.txt
+.venv\Scripts\python -m pip install -e . --no-deps
+.venv\Scripts\python -m fpd selftest --out selftest_result
 ```
 
-설치는 약 2 GB, 인터넷 속도에 따라 수 분 걸립니다 (컴파일러 필요 없음, 모두 미리 만든 wheel).
+(`git checkout` 줄은 PR 이 main 에 합쳐지면 필요 없습니다.)
 
-**매번**
+**3. 실행 / 다음부터 (업데이트 + 실행)**
 
 ```bat
-cd finger-prosthesis-designer
-.venv\Scripts\activate
+cd C:\fpd\finger-prosthesis-designer
 git pull
-python -m fpd gui configs\example_a_type.yaml
+.venv\Scripts\python -m pip install -r packaging\requirements-build.txt
+.venv\Scripts\python -m fpd gui configs\example_a_type.yaml
 ```
 
-- `packaging\requirements-build.txt` 가 바뀐 `git pull` 뒤에만 위의 `pip install` 두 줄을 다시 실행합니다.
-- `activate` 없이 `.venv\Scripts\python -m fpd gui ...` 로 바로 실행해도 됩니다 (PowerShell 에서 activate 가 막힐 때).
+- 가운데 `pip install` 줄은 바뀐 게 없으면 몇 초 만에 끝납니다 (고정 버전 목록이 바뀌었을 때만 실제로 설치).
+- 창 프로그램의 기록·오류는 이 명령 창에 나옵니다. 문제가 생기면 명령 창 내용을 복사해 보내 주세요
+  (소스 실행은 exe 와 달리 `last_run.log` 를 남기지 않습니다).
 - `pip install -e ".[dev,all]"` 도 됩니다 (2026-11 기준 같은 버전이 깔림). 다만 그때그때 최신 버전을 받으므로
   나중에 사람마다 버전이 달라져 결과·동작이 달라질 수 있고, 안 쓰는 PySide6 웹엔진까지 약 400 MB 더 깔립니다.
   팀이 같은 숫자를 보려면 고정 버전 목록을 쓰세요.
 - 3D 화면: exe 에는 소프트웨어 OpenGL(Mesa)을 함께 넣었지만 소스 실행에는 없습니다. 그래픽 드라이버가 OpenGL 3.2 를
   못 주는 PC(원격 데스크톱·가상 머신·오래된 내장 그래픽)에서는 3D 대신 정지 그림으로 바뀝니다. 일반 노트북·데스크톱은 3D 동작.
 - conda 는 권장하지 않습니다: 확인하지 않았고, conda 와 pip 를 섞으면 Qt·VTK DLL 이 겹쳐 창이 안 뜨는 경우가 흔합니다.
-- 링크 설계만 볼 거면 `pip install -e ".[dev]"` (가벼움, 3D·FEM·창 없음).
+- 링크 설계만 볼 거면 `.venv\Scripts\python -m pip install -e ".[dev]"` (가벼움, 3D·FEM·창 없음).
+
+**흔한 오류**
+
+| 메시지 | 원인 → 대처 |
+|---|---|
+| `'py'은(는) 내부 또는 외부 명령...` / `No suitable Python runtime found` | Python 3.12 가 없음 → 0-1 다시 (설치 프로그램의 "py launcher" 포함) |
+| `'git'은(는) 내부 또는 외부 명령...` | Git 설치 뒤 명령 창을 새로 열지 않음 |
+| `Repository not found` / `403` (git clone) | 저장소 초대를 수락 안 했거나 다른 계정으로 로그인 → 초대 수락, Windows '자격 증명 관리자'에서 github.com 항목 지우고 다시 |
+| `No matching distribution found` (pip) | 가상환경이 3.12 64비트가 아님 → `.venv` 폴더를 지우고 2단계를 처음부터 |
+| `지정된 경로를 찾을 수 없습니다` / `.venv\Scripts\python` 없음 | `cd C:\fpd\finger-prosthesis-designer` 를 안 했거나 2단계 venv 생성 실패 |
+| 창에 3D 대신 정지 그림 | 위 '3D 화면' 참고. 창 아래 상태 표시줄의 "3D 화면 사용: …" 문구를 보내 주세요 |
 
 ### 변경 전후 비교 (기준값)
 
-같은 치수·하중으로 코드를 바꾸기 전과 후의 숫자를 비교합니다.
+같은 치수·하중으로 코드를 바꾸기 전과 후의 숫자를 비교합니다. 저장소에 기준 파일(`tests\golden\example_a_type.json`)이
+있으니 보통은 `git pull` 뒤에 비교만 하면 됩니다. 기준 파일의 링크 치수·하중 그대로 다시 계산해 바뀐 항목만 출력하고 비교표를 저장합니다 (FEM 포함 1~2분):
 
 ```bat
-REM 바꾸기 전: 기준 만들기 (저장소의 tests\golden\example_a_type.json 을 그대로 써도 됨)
-python -m fpd baseline configs\example_a_type.yaml --save 기준_전.json --fem
-REM 바꾼 뒤: 기준 파일의 링크 치수·하중 그대로 다시 계산 → 바뀐 항목만 출력, 비교표 저장
-python -m fpd baseline --ref 기준_전.json --report 비교.md
+.venv\Scripts\python -m fpd baseline --ref tests\golden\example_a_type.json --report 비교.md
+```
+
+내 치수로 기준을 따로 만들려면 바꾸기 전에 `--save`, 바꾼 뒤에 `--ref`:
+
+```bat
+.venv\Scripts\python -m fpd baseline my_finger.yaml --save before.json --fem
+.venv\Scripts\python -m fpd baseline --ref before.json --report 비교.md
 ```
 
 - 기준 파일 = 입력 치수·코드 안 하중·재료·설계안(링크 치수) + 핵심 숫자 87개
@@ -104,18 +129,17 @@ python -m fpd baseline --ref 기준_전.json --report 비교.md
   `python -m fpd baseline --ref tests\golden\example_a_type.json --save tests\golden\example_a_type.json --fem` 로 갱신 →
   PR 의 JSON 변경분에 어떤 숫자가 얼마나 바뀌었는지 남습니다.
 
-## 실행
+## 실행 (명령줄)
+
+입력 템플릿 만들기 → 메모장으로 치수 수정 → A형 링크 설계(`--cad` 3D 모델, `--fem` 강도 FEM) → 창 프로그램:
 
 ```bat
-REM 1) 입력 템플릿 만들기 → 메모장으로 치수 수정
-fpd init-config my_finger.yaml
-REM 2) A형 링크 설계 (+ --cad 3D 모델, --fem 강도 FEM)
-fpd a-type my_finger.yaml --out results\lee --fem
-REM 3) 창 프로그램
-fpd gui my_finger.yaml
+.venv\Scripts\python -m fpd init-config my_finger.yaml
+.venv\Scripts\python -m fpd a-type my_finger.yaml --out results\lee --fem
+.venv\Scripts\python -m fpd gui my_finger.yaml
 ```
 
-`python -m fpd a-type ...` 도 같습니다. 기본 설정으로 1분 안팎 걸립니다 (`--quick` 은 빠른 확인용).
+가상환경을 활성화했다면 `fpd a-type ...` 처럼 줄여 써도 됩니다. 기본 설정으로 1분 안팎 걸립니다 (`--quick` 은 빠른 확인용).
 
 결과 폴더:
 
@@ -162,26 +186,23 @@ docs/                  팀 설명 문서
 
 ## 테스트
 
+전체 (3D·FEM·창 시험·기준값 비교 포함 수 분, 해당 패키지가 없으면 그 시험은 건너뜀) / 느린 시험 제외 (수십 초):
+
 ```bat
-REM 전체 (3D·FEM·창 시험 포함 수 분, 해당 패키지가 없으면 그 시험은 건너뜀)
-pytest
-REM 최적화 전체 실행 제외 (수 초)
-pytest -m "not slow"
+.venv\Scripts\python -m pytest
+.venv\Scripts\python -m pytest -m "not slow"
 ```
 
 ## 실행파일 만들기
 
 GitHub Actions(`.github/workflows/build-windows.yml`)가 Windows 에서 만들고, 만든 exe 로 자체 시험을 돌린 뒤 릴리스에 올립니다.
-직접 만들 때 (Windows):
+직접 만들 때 (Windows, 위 '설치'를 마친 상태에서 명령 프롬프트 cmd). 첫 줄은 폴더형 `dist\FingerProsthesisDesigner\`,
+뒤 두 줄은 exe 하나:
 
 ```bat
-pip install -r packaging\requirements-build.txt
-pip install -e . --no-deps
-REM 폴더형: dist\FingerProsthesisDesigner\
-pyinstaller packaging\fpd.spec
-REM exe 하나
+.venv\Scripts\python -m PyInstaller packaging\fpd.spec
 set FPD_ONEFILE=1
-pyinstaller packaging\fpd.spec
+.venv\Scripts\python -m PyInstaller packaging\fpd.spec
 ```
 
 macOS 빌드는 하지 않습니다. 용량이 큽니다 (압축 전 약 1.5~2 GB: OpenCascade·VTK·Qt·Gmsh 포함).
