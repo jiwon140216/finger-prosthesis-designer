@@ -47,6 +47,7 @@ from PySide6.QtWidgets import (
 from .. import __version__
 from ..config import ATypeConfig, ConfigError, config_from_dict, default_config, load_config
 from ..measurements import DIMENSIONS, input_warnings
+from . import gl_check
 
 APP_TITLE = "맞춤형 손가락 의수 설계 (A형)"
 
@@ -284,27 +285,6 @@ class ImageView(QLabel):
 # ---------------------------------------------------------------------------
 # 3D 화면 (VTK 를 못 쓰면 matplotlib 그림)
 # ---------------------------------------------------------------------------
-_GL_CACHE: tuple[bool, str] | None = None
-
-
-def opengl_ok() -> tuple[bool, str]:
-    """VTK 가 이 PC 에서 OpenGL 창을 만들 수 있는지 미리 확인 (원격 데스크톱·기본 디스플레이 드라이버 대비)."""
-    global _GL_CACHE
-    if _GL_CACHE is None:
-        try:
-            import vtkmodules.vtkRenderingOpenGL2  # noqa: F401  (OpenGL 백엔드 등록)
-            from vtkmodules.vtkRenderingCore import vtkRenderWindow
-
-            rw = vtkRenderWindow()
-            rw.SetOffScreenRendering(1)
-            ok = bool(rw.SupportsOpenGL())
-            rw.Finalize()
-            _GL_CACHE = (ok, "" if ok else "OpenGL 지원 안 됨")
-        except Exception as e:  # noqa: BLE001
-            _GL_CACHE = (False, f"{e.__class__.__name__}: {e}")
-    return _GL_CACHE
-
-
 class View3D(QWidget):
     """3D 화면. VTK 창(QtInteractor)은 처음 그릴 때 만든다 (시작을 빠르게, 안 쓰는 탭의 OpenGL 창을 만들지 않게).
     OpenGL 을 못 쓰면 같은 자리에 matplotlib 정지 그림(fallback)을 보여 준다."""
@@ -331,9 +311,13 @@ class View3D(QWidget):
         """VTK 창을 (필요하면 만들어) 돌려준다. 못 쓰면 None (정지 그림 모드)."""
         if self.plotter is not None or not self._want_3d:
             return self.plotter
-        ok, why = opengl_ok()
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            ok, why = gl_check.ensure_ready()  # 별도 프로세스에서 먼저 시험한 결과 (보통 시작 직후 끝나 있음)
+        finally:
+            QApplication.restoreOverrideCursor()
         if not ok:
-            self.reason = f"이 PC 에서 3D 가속(OpenGL 3.2 이상)을 쓸 수 없어 정지 그림으로 보여 줍니다 ({why})"
+            self.reason = f"이 PC 에서 3D 가속 화면(OpenGL 3.2 이상)을 쓸 수 없어 정지 그림으로 보여 줍니다 ({why})"
         else:
             try:
                 from pyvistaqt import QtInteractor
@@ -498,7 +482,7 @@ class MainWindow(QMainWindow):
         bl4.addWidget(self.fem_sel)
         self.viewfem = View3D(enable_3d)
         bl4.addWidget(self.viewfem, 1)
-        self.fem_info = QLabel("3번 버튼으로 FEM 을 실행하세요. (끝마디는 하중 경우마다 약 1분)")
+        self.fem_info = QLabel("3번 버튼으로 FEM 을 실행하세요. (끝마디는 하중 경우마다 1~3분, PC 에 따라 다름)")
         self.fem_info.setWordWrap(True)
         bl4.addWidget(self.fem_info)
         sp4.addWidget(bottom)
@@ -603,8 +587,8 @@ class MainWindow(QMainWindow):
         wk.progress.connect(relay.progress)
         wk.done.connect(relay.done)
         wk.failed.connect(relay.failed)
-        th.finished.connect(th.deleteLater)
-        th.finished.connect(relay.deleteLater)
+        # th·relay 는 deleteLater 로 지우지 않는다: 창(부모)이 파이썬 GC 로 지워지는 순간과 겹치면 같은 객체를 두 번 지워
+        # 죽는다 (시험에서 재현됨). 작업 하나에 작은 객체 2개라 창이 닫힐 때 부모와 함께 지워지게 둔다.
         self._jobs.append((th, wk, relay))
         th.start()
 
@@ -1035,10 +1019,14 @@ def _yaml_dump(cfg: ATypeConfig) -> str:
 def main(argv=None) -> int:
     """창 프로그램 시작. 인수: [입력.yaml] [--no-3d]"""
     argv = list(sys.argv[1:] if argv is None else argv)
-    enable_3d = "--no-3d" not in argv
+    enable_3d = "--no-3d" not in argv and os.environ.get("FPD_NO_3D") != "1"
     files = [a for a in argv if not a.startswith("-")]
+    if enable_3d and QApplication.instance() is None:
+        gl_check.prepare_process()  # OpenGL 형식은 첫 창보다 먼저 정해야 한다
     app = QApplication.instance() or QApplication(sys.argv[:1])
     app.setApplicationName(APP_TITLE)
+    if enable_3d:
+        gl_check.get_probe().start()  # 3D 가능 여부를 자식 프로세스에서 미리 시험 (본 창이 죽지 않게)
     cfg = None
     if files:
         try:
@@ -1046,6 +1034,8 @@ def main(argv=None) -> int:
         except (ConfigError, FileNotFoundError) as e:
             QMessageBox.warning(None, "입력 오류", f"{files[0]}\n{e}")
     w = MainWindow(cfg, enable_3d=enable_3d)
+    if enable_3d:
+        gl_check.get_probe().finished.connect(lambda r: w.say(r.summary()))
     w.show()
     smoke = os.environ.get("FPD_SMOKE_EXIT")
     if smoke:
@@ -1068,14 +1058,27 @@ def _smoke_test(app, w: MainWindow, out: Path) -> None:
             fh.write(msg + "\n")
 
     def _done():
+        if w.view3d._want_3d:
+            r = gl_check.get_probe().wait()
+            mark(f"gl_probe={'ok' if r.ok else 'fail'} mode={r.mode} seconds={r.seconds:.1f} :: {r.summary()}")
+            for a in r.attempts:
+                mark(f"gl_attempt {a['mode']}: ok={a['ok']} code={a['code']} stage={a['stage']} {a['seconds']}s "
+                     f"pixel={a['pixel']} vtk={a['vtk']} info={a['info']} reason={a['reason']}")
+        w.tabs.setCurrentIndex(1)  # 3D 탭을 보이게 해서 실제로 그려지게
+        app.processEvents()
         p = w.view3d.ensure()
         mark(f"view={'3D(VTK)' if p is not None else '정지 그림 (' + w.view3d.reason + ')'}")
         if p is not None:
             import pyvista as pv
 
-            p.add_mesh(pv.Sphere(radius=5.0), color="#2a78d6")
+            p.add_mesh(pv.Sphere(radius=5.0), color=(0.85, 0.1, 0.1))
+            p.reset_camera()
             p.render()
-            mark("vtk_render=ok")
+            app.processEvents()
+            img = p.interactor.grabFramebuffer()
+            c = img.pixelColor(img.width() // 2, img.height() // 2)
+            rgb = (c.red(), c.green(), c.blue())
+            mark(f"vtk_pixel={rgb} {'ok' if gl_check.is_red(rgb) else 'BAD'}")
         app.processEvents()
         w.grab().save(str(out.with_suffix(".png")))
         mark("grab=ok")
