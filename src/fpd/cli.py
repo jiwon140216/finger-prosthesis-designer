@@ -2,6 +2,7 @@
 
     fpd init-config [경로]                 입력 YAML 템플릿 만들기
     fpd a-type [설정.yaml] --out 결과폴더   A형 링크 설계 (최적화 → 보고서·그래프)
+    fpd baseline [설정.yaml] --save 기준.json / --ref 기준.json   코드 변경 전후 결과 비교
 
 `python -m fpd ...` 도 같다. 이후 PyInstaller 로 Windows 실행파일(fpd.exe)로 묶는다.
 """
@@ -134,6 +135,76 @@ def cmd_selftest(args) -> int:
     return run_selftest(Path(args.out), render=args.render)
 
 
+def cmd_baseline(args) -> int:
+    from . import baseline as B
+
+    if not args.save and not args.ref:
+        print("--save(기준 만들기) 또는 --ref(기준과 비교) 중 하나는 있어야 합니다", file=sys.stderr)
+        return 2
+
+    def say(m):
+        print(f"  {m}", flush=True)
+
+    try:
+        ref = B.load_baseline(Path(args.ref)) if args.ref else None
+    except ValueError as e:  # JSON 문법 오류·형식 다름
+        print(f"기준 파일을 읽을 수 없습니다: {e}", file=sys.stderr)
+        return 2
+    if args.config:
+        cfg, source = load_config(args.config), str(args.config)
+    elif ref is not None:
+        cfg, source = B.baseline_config(ref), ref.get("source_config", "")
+    else:
+        cfg, source = default_config(), "(기본값)"
+        print("설정 파일을 주지 않아 기본값(임시 치수)으로 계산합니다.")
+
+    if ref is not None and not args.redesign:
+        design, opt_mode = B.design_from_dict(ref["design"]), ref.get("optimizer", "")
+        print(f"기준 파일의 설계안(링크 치수)을 그대로 씁니다: {args.ref}")
+    else:
+        from .pipeline import quick_config, run_design
+
+        opt_mode = "quick" if (args.quick or (ref is not None and ref.get("optimizer") == "quick")) else "full"
+        print(f"링크 설계(최적화) 중... ({'빠르게' if opt_mode == 'quick' else '기본 설정'})", flush=True)
+        res = run_design(quick_config(cfg) if opt_mode == "quick" else cfg)
+        if not res.candidates:
+            print("제약을 만족하는 설계안이 없습니다", file=sys.stderr)
+            return 2
+        design = res.candidates[0].design
+
+    fem = args.fem or bool(ref and ref["settings"].get("fem"))
+    mesh = tuple(ref["settings"]["fem_mesh_mm"]) if ref else B.FEM_MESH_COARSE
+    try:
+        values = B.measure(cfg, design, fem=fem, fem_mesh=mesh, progress=say)
+    except ImportError as e:
+        print(f"FEM 에 필요한 패키지가 없습니다 ({e}). pip install -e \".[all]\" 후 다시 실행하세요.", file=sys.stderr)
+        return 2
+
+    changed = 0
+    if ref is not None:
+        notes = [f"입력이 기준과 다름: {d}" for d in B.input_differences(ref, cfg, include_optimizer=args.redesign)]
+        if args.redesign:
+            notes.append("--redesign: 최적화부터 다시 돌렸으므로 설계안이 바뀌면 그 뒤 값도 모두 바뀝니다")
+        rows = B.compare(ref["values"], values)
+        changed = sum(r.status != "같음" for r in rows)
+        print()
+        for n in notes:
+            print(f"[주의] {n}")
+        for line in B.format_rows(rows, show_all=args.all):
+            print(line)
+        print(f"\n결과: 항목 {len(rows)}개 중 {changed}개 바뀜 (허용 차이: 계산 0.01%, FEM 2%)")
+        if args.report:
+            rp = Path(args.report)
+            rp.parent.mkdir(parents=True, exist_ok=True)
+            rp.write_text(B.markdown_report(rows, ref, args.ref, notes), encoding="utf-8")
+            print(f"비교표: {rp.resolve()}")
+    if args.save:
+        data = B.make_baseline(cfg, design, values, fem, mesh, source=source, optimizer=opt_mode)
+        print(f"기준 파일 저장: {B.save_baseline(Path(args.save), data).resolve()} (항목 {len(values)}개)")
+        return 0
+    return 1 if changed else 0
+
+
 def cmd_gui(args) -> int:
     from .gui.app import main as gui_main
 
@@ -166,6 +237,20 @@ def build_parser() -> argparse.ArgumentParser:
     ps.add_argument("--out", default="fpd_selftest", help="결과 폴더")
     ps.add_argument("--render", action="store_true", help="3D 화면 그리기(OpenGL)까지 시험")
     ps.set_defaults(func=cmd_selftest)
+
+    pb = sub.add_parser(
+        "baseline", help="기준값 저장·비교 (같은 치수·하중으로 코드 변경 전후 결과가 바뀌었는지 확인)",
+        description="바꾸기 전: fpd baseline 설정.yaml --save 기준.json --fem / 바꾼 뒤: fpd baseline --ref 기준.json",
+    )
+    pb.add_argument("config", nargs="?", help="입력 YAML (--ref 만 주면 기준 파일 안의 입력을 그대로 씀)")
+    pb.add_argument("--save", metavar="JSON", help="지금 결과를 기준 파일로 저장 (--ref 와 같이 주면 비교 후 갱신)")
+    pb.add_argument("--ref", metavar="JSON", help="기준 파일과 비교 (바뀐 항목이 있으면 종료 코드 1)")
+    pb.add_argument("--fem", action="store_true", help="FEM 최대 응력도 기록 (거친 메쉬, 1~2분)")
+    pb.add_argument("--quick", action="store_true", help="설계안을 새로 만들 때 빠른 최적화 사용")
+    pb.add_argument("--redesign", action="store_true", help="기준의 설계안 대신 최적화부터 다시 돌려 비교")
+    pb.add_argument("--report", metavar="MD", help="비교표를 마크다운 파일로 저장")
+    pb.add_argument("--all", action="store_true", help="바뀌지 않은 항목도 모두 출력")
+    pb.set_defaults(func=cmd_baseline)
 
     pg = sub.add_parser("gui", help="창 프로그램 실행")
     pg.add_argument("config", nargs="?", help="처음에 불러올 입력 YAML (선택)")

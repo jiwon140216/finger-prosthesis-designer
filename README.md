@@ -35,15 +35,74 @@
 문제가 생기면 `%LOCALAPPDATA%\FingerProsthesisDesigner\last_run.log` 를 보내 주세요.
 자체 시험: `fpd.exe selftest --out 시험결과` (설계→강도→3D→FEM 을 작게 한 번 돌림, 1분 안팎).
 
-## 소스로 설치 (Windows, Python 3.10 이상)
+## 소스로 실행 (개발·확인용, Windows) — 권장
+
+코드가 바뀔 때마다 exe 를 새로 받을 필요 없이 `git pull` 만 하면 바로 최신 코드로 실행됩니다.
+exe 는 큰 단계가 끝날 때만 만듭니다. 아래 순서는 GitHub Windows 서버에서 새 가상환경으로 그대로 돌려 확인합니다
+(`.github/workflows/tests.yml` 의 `source-venv`).
+주석(`REM`)은 따로 한 줄씩 두었으니 블록째 복사해 붙여 넣어도 됩니다.
+
+**처음 한 번**
+
+1. Python **3.12 64비트** 설치 (python.org 설치 프로그램, "Add python.exe to PATH" 체크).
+   고정 버전 목록은 3.12 에서 확인했습니다. 3.13 이상은 아직 확인 안 함.
+2. Git for Windows 설치 (기본값). 비공개 저장소라 처음 `git clone` 할 때 브라우저 GitHub 로그인 창이 뜹니다.
+3. 명령 프롬프트(cmd)에서:
+
+```bat
+git clone https://github.com/jiwon140216/finger-prosthesis-designer.git
+cd finger-prosthesis-designer
+REM 작업 브랜치 (PR 이 main 에 합쳐지면 다음 줄은 생략)
+git checkout claude/project-thread-166lh2
+py -3.12 -m venv .venv
+.venv\Scripts\activate
+python -m pip install --upgrade pip
+python -m pip install -r packaging\requirements-build.txt
+python -m pip install -e . --no-deps
+REM 설치 확인: 설계→강도→3D→FEM 을 작게 한 번 (1분 안팎, 마지막 줄 '모두 성공')
+python -m fpd selftest --out 시험결과
+```
+
+설치는 약 2 GB, 인터넷 속도에 따라 수 분 걸립니다 (컴파일러 필요 없음, 모두 미리 만든 wheel).
+
+**매번**
 
 ```bat
 cd finger-prosthesis-designer
-python -m venv .venv
 .venv\Scripts\activate
-pip install -e ".[dev]"          REM 링크 설계만
-pip install -e ".[dev,all]"      REM 3D·FEM·창 프로그램까지
+git pull
+python -m fpd gui configs\example_a_type.yaml
 ```
+
+- `packaging\requirements-build.txt` 가 바뀐 `git pull` 뒤에만 위의 `pip install` 두 줄을 다시 실행합니다.
+- `activate` 없이 `.venv\Scripts\python -m fpd gui ...` 로 바로 실행해도 됩니다 (PowerShell 에서 activate 가 막힐 때).
+- `pip install -e ".[dev,all]"` 도 됩니다 (2026-11 기준 같은 버전이 깔림). 다만 그때그때 최신 버전을 받으므로
+  나중에 사람마다 버전이 달라져 결과·동작이 달라질 수 있고, 안 쓰는 PySide6 웹엔진까지 약 400 MB 더 깔립니다.
+  팀이 같은 숫자를 보려면 고정 버전 목록을 쓰세요.
+- 3D 화면: exe 에는 소프트웨어 OpenGL(Mesa)을 함께 넣었지만 소스 실행에는 없습니다. 그래픽 드라이버가 OpenGL 3.2 를
+  못 주는 PC(원격 데스크톱·가상 머신·오래된 내장 그래픽)에서는 3D 대신 정지 그림으로 바뀝니다. 일반 노트북·데스크톱은 3D 동작.
+- conda 는 권장하지 않습니다: 확인하지 않았고, conda 와 pip 를 섞으면 Qt·VTK DLL 이 겹쳐 창이 안 뜨는 경우가 흔합니다.
+- 링크 설계만 볼 거면 `pip install -e ".[dev]"` (가벼움, 3D·FEM·창 없음).
+
+### 변경 전후 비교 (기준값)
+
+같은 치수·하중으로 코드를 바꾸기 전과 후의 숫자를 비교합니다.
+
+```bat
+REM 바꾸기 전: 기준 만들기 (저장소의 tests\golden\example_a_type.json 을 그대로 써도 됨)
+python -m fpd baseline configs\example_a_type.yaml --save 기준_전.json --fem
+REM 바꾼 뒤: 기준 파일의 링크 치수·하중 그대로 다시 계산 → 바뀐 항목만 출력, 비교표 저장
+python -m fpd baseline --ref 기준_전.json --report 비교.md
+```
+
+- 기준 파일 = 입력 치수·코드 안 하중·재료·설계안(링크 치수) + 핵심 숫자 87개
+  (링크 치수, DIP 오차·전달각, 커플러·핀 힘, PIP 토크, 강도식 안전계수 전부, FEM 최대 응력·안전계수).
+- 허용 차이: 계산 0.01 %, FEM 2 % (메쉬가 OS 마다 조금 다를 수 있음). 넘으면 '변화' 로 표시, 종료 코드 1.
+- 입력이 기준과 다르면 맨 위에 `[주의] 입력이 기준과 다름` 으로 알려 줍니다.
+- `--redesign`: 기준의 설계안 대신 최적화부터 다시 돌려 비교 (최적화 코드를 고쳤을 때).
+- `pytest` 가 `tests/golden/example_a_type.json` 과 자동으로 비교합니다. 일부러 바꾼 거라면
+  `python -m fpd baseline --ref tests\golden\example_a_type.json --save tests\golden\example_a_type.json --fem` 로 갱신 →
+  PR 의 JSON 변경분에 어떤 숫자가 얼마나 바뀌었는지 남습니다.
 
 ## 실행
 
@@ -94,9 +153,10 @@ src/fpd/
   gui/app.py            창 프로그램 (PySide6, pyvistaqt)
   gui/gl_check.py       3D 화면 사전 시험 (자식 프로세스, 실패 시 정지 그림)
   selftest.py           설치본·실행파일 자체 시험
+  baseline.py           기준값(골든) 저장·비교 (fpd baseline)
   plotting.py / report.py / cli.py
 packaging/             PyInstaller 설정·진입점·고정 버전 (Windows 실행파일)
-tests/                 pytest (교과서 예제·독립 구현·손계산과 대조)
+tests/                 pytest (교과서 예제·독립 구현·손계산과 대조, golden/ = 기준값)
 docs/                  팀 설명 문서
 ```
 
@@ -117,8 +177,11 @@ GitHub Actions(`.github/workflows/build-windows.yml`)가 Windows 에서 만들�
 ```bat
 pip install -r packaging\requirements-build.txt
 pip install -e . --no-deps
-pyinstaller packaging\fpd.spec          REM dist\FingerProsthesisDesigner\ (폴더)
-set FPD_ONEFILE=1 && pyinstaller packaging\fpd.spec   REM exe 하나
+REM 폴더형: dist\FingerProsthesisDesigner\
+pyinstaller packaging\fpd.spec
+REM exe 하나
+set FPD_ONEFILE=1
+pyinstaller packaging\fpd.spec
 ```
 
 macOS 빌드는 하지 않습니다. 용량이 큽니다 (압축 전 약 1.5~2 GB: OpenCascade·VTK·Qt·Gmsh 포함).

@@ -18,7 +18,7 @@ from PyInstaller.utils.hooks import (
     copy_metadata,
 )
 
-ONEFILE = os.environ.get("FPD_ONEFILE") == "1"
+ONEFILE = os.environ.get("FPD_ONEFILE", "").strip() == "1"  # cmd 의 "set X=1 && ..." 는 끝에 공백이 붙는다
 ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
 APP = "FingerProsthesisDesigner"
 
