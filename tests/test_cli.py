@@ -47,4 +47,6 @@ def test_a_type_quick_run_writes_outputs(tmp_path):
     data = json.loads((out / "result.json").read_text(encoding="utf-8"))  # NaN 없이 표준 JSON
     assert data["units"] == {"length": "mm", "angle": "deg"}
     assert len(data["candidates"]) >= 1
-    assert "추천 설계안" in (out / "report.md").read_text(encoding="utf-8")
+    report = (out / "report.md").read_text(encoding="utf-8")
+    assert "추천 설계안" in report
+    assert "| D22 |" in report  # 입력 치수 22곳 모두 표에

@@ -149,7 +149,7 @@ class ATypeDesign:
 def dip_pivot_position(finger: FingerDimensions, end_clearance_mm: float) -> tuple[tuple[float, float], str | None]:
     """의수 DIP 힌지 위치 (M 프레임).
 
-    기본은 건측 중간마디 길이 D9 (반대손과 같은 손가락 길이). 단, 잔존부 끝 + 소켓 벽·힌지 보스
+    기본은 건측 중간마디 길이 D17 (반대손과 같은 손가락 길이). 단, 잔존부 끝 + 소켓 벽·힌지 보스
     여유보다 가까우면 힌지를 넣을 자리가 없으므로 뒤로 밀고 경고를 돌려준다 (손가락이 길어짐).
     """
     x = finger.middle_length
@@ -158,7 +158,7 @@ def dip_pivot_position(finger: FingerDimensions, end_clearance_mm: float) -> tup
     if need > x:
         warning = (
             f"잔존부가 길어 DIP 힌지를 {need - x:.1f} mm 뒤로 옮겼습니다 "
-            f"(D9={x:.1f} → {need:.1f} mm). 의수 손가락이 반대손보다 그만큼 깁니다."
+            f"(D17={x:.1f} → {need:.1f} mm). 의수 손가락이 반대손보다 그만큼 깁니다."
         )
         x = need
     return (float(x), 0.0), warning

@@ -7,7 +7,7 @@
 
 | 단계 | 상태 |
 |---|---|
-| 1. 입력 (치수 12곳·굽힘 범위·목표 DIP) | ✅ YAML 입력 (치수 정의는 [임시](docs/dimensions_12.md)) |
+| 1. 입력 (치수 22곳·굽힘 범위·목표 DIP) | ✅ YAML 입력, 측정값 자동 점검 ([치수 정의·측정법](docs/dimensions.md)) |
 | 2~3. 설계안 생성·운동학 (프로이덴슈타인) | ✅ A형 |
 | 5. 반복 최적화 (SciPy) | ✅ A형, 상위 3안 + 제작 공차 민감도 |
 | 4·6. 파지력·구조 (정역학, FEM) | ⏳ 다음 |
@@ -54,7 +54,8 @@ fpd a-type my_finger.yaml --out results\lee
 
 ```
 src/fpd/
-  config.py            입력 (치수 12곳, 운동 범위, 목표, 제약, 최적화 설정) + 검증
+  config.py            입력 (치수 22곳, 운동 범위, 목표, 제약, 최적화 설정) + 검증
+  measurements.py      치수 목록(D01~D22)·측정값 자동 점검
   targets.py           목표 DIP 곡선 (2/3 비율 또는 반대손 측정표)
   geometry.py          2D 기하 유틸
   kinematics/fourbar.py   일반 4절 링크 (프로이덴슈타인, 전달각, 속도비, 그라쇼프)

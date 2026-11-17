@@ -13,6 +13,7 @@ import numpy as np
 from . import __version__
 from .config import ATypeConfig
 from .kinematics.type_a import VIOLATION_LABELS
+from .measurements import DIMENSIONS
 from .optimize.type_a import FAMILY_LABELS, Candidate, OptimizationResult
 
 
@@ -214,26 +215,18 @@ def write_markdown(res: OptimizationResult, path: Path, images: dict[str, str] |
             add(f"![{title}]({rel})")
             add("")
 
-    add("## 입력 치수 (12곳, 임시 정의)")
+    add("## 입력 치수")
     add("")
-    add("| 번호 | 항목 | 값 [mm] |")
-    add("|---|---|---|")
-    labels = [
-        ("D1", "근위지골 길이 (MCP→PIP 중심)", f.proximal_length),
-        ("D2", "근위지골 중간 폭", f.proximal_width),
-        ("D3", "근위지골 중간 높이", f.proximal_height),
-        ("D4", "PIP 관절 폭", f.pip_width),
-        ("D5", "PIP 관절 높이", f.pip_height),
-        ("D6", "잔존 중간마디 길이 (PIP 중심→끝)", f.stump_length),
-        ("D7", "잔존부 폭", f.stump_width),
-        ("D8", "잔존부 높이", f.stump_height),
-        ("D9", "건측 중간마디 길이 (PIP→DIP 중심)", f.middle_length),
-        ("D10", "건측 끝마디 길이 (DIP 중심→손끝)", f.distal_length),
-        ("D11", "건측 DIP 관절 폭", f.dip_width),
-        ("D12", "건측 DIP 관절 높이", f.dip_height),
-    ]
-    for code, name, v in labels:
-        add(f"| {code} | {name} | {v:g} |")
+    add("★ = A형 운동학 계산에 직접 쓰는 치수. (기본값) = 입력 파일에 없어서 실측이 아닌 기본값을 쓴 항목.")
+    add("")
+    add("| 번호 | 항목 | 쪽 | 값 [mm] | 쓰는 곳 |")
+    add("|---|---|---|---|---|")
+    defaulted = set(cfg.defaulted_finger_fields)
+    for d in DIMENSIONS:
+        v = getattr(f, d.field)
+        mark = " (기본값)" if d.field in defaulted else ""
+        star = "★ " if d.a_type else ""
+        add(f"| {d.code} | {star}{d.name} | {d.side} | {v:g}{mark} | {d.used_for} |")
     add("")
     add("> 이 결과는 운동학(각도·궤적·간섭)만 본 것입니다. 손끝 힘·링크 응력·FEM 은 다음 단계에서 확인합니다.")
     add("")

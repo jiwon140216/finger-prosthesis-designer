@@ -1,10 +1,10 @@
-"""입력 데이터: 손가락 치수 12곳, 운동 범위, 목표 DIP 곡선, 설계 제약, 최적화 설정.
+"""입력 데이터: 손가락 치수(D01~D22), 운동 범위, 목표 DIP 곡선, 설계 제약, 최적화 설정.
 
 단위 규약 (입출력)
     길이 mm, 각도 deg, 힘 N.   내부 계산은 각도를 rad 로 바꿔 쓴다.
 
-치수 12곳은 팀 정의가 오기 전까지 쓰는 **임시 정의**이다 (docs/dimensions_12.md 참고).
-값의 기본값은 성인 검지의 대략적인 크기이며, 실제 사용 전 반드시 실측값으로 바꿔야 한다.
+치수 정의·측정법은 docs/dimensions.md, 항목 목록은 fpd/measurements.py 의 DIMENSIONS.
+기본값은 성인 검지의 대략적인 크기이며 실측값이 아니다. 실제 사용 전 반드시 실측값으로 바꿔야 한다.
 """
 
 from __future__ import annotations
@@ -22,30 +22,42 @@ class ConfigError(ValueError):
 
 
 # ---------------------------------------------------------------------------
-# 1. 손가락 치수 12곳 (임시 정의)
+# 1. 손가락 치수 (D01~D22)
 # ---------------------------------------------------------------------------
 @dataclass(frozen=True)
 class FingerDimensions:
-    """캘리퍼스로 재는 손가락 치수 12곳 [mm].
+    """캘리퍼스(길이·폭·높이)와 종이띠(둘레)로 재는 손가락 치수 [mm].
 
-    D1~D8 은 다친 손가락(환측), D9~D12 는 반대손 같은 손가락(건측) 에서 잰다.
-    길이는 관절 '회전 중심' 사이 거리이다 (피부 주름이 아니라 관절을 굽혔을 때 꺾이는 점).
+    D01~D15 는 다친 손가락(환측), D16~D22 는 반대손 같은 손가락(건측) 에서 잰다.
+    길이는 관절 '회전 중심' 사이 거리 (측면 관절 주름 끝의 중간 높이 점). 측정법: docs/dimensions.md
     """
 
-    # --- 환측 (다친 손가락) ---
-    proximal_length: float = 42.0  # D1  MCP 중심 → PIP 중심 (근위지골 길이)
-    proximal_width: float = 19.0  # D2  근위지골 중간 폭 (좌우)  → 근위 링 내경
-    proximal_height: float = 17.0  # D3  근위지골 중간 높이 (등-손바닥) → 근위 링 내경
-    pip_width: float = 20.0  # D4  PIP 관절 폭 → 힌지 간격
-    pip_height: float = 18.0  # D5  PIP 관절 높이
-    stump_length: float = 12.0  # D6  PIP 중심 → 잔존 중간마디 끝 (소켓 깊이)
-    stump_width: float = 17.0  # D7  잔존부 폭 (소켓 내경)
-    stump_height: float = 15.0  # D8  잔존부 높이 (소켓 내경)
+    # --- 환측: 근위지골·PIP (근위 링, PIP 힌지) ---
+    proximal_length: float = 42.0  # D01 MCP 중심 → PIP 중심
+    proximal_width: float = 19.0  # D02 근위지골 중간 폭
+    proximal_height: float = 17.0  # D03 근위지골 중간 높이
+    proximal_circumference: float = 57.0  # D04 근위지골 중간 둘레
+    ring_zone_length: float = 22.0  # D05 손바닥면: 손가락 뿌리 주름 → PIP 주름 (링을 둘 수 있는 길이)
+    pip_width: float = 20.0  # D06 PIP 관절 폭 (최대)
+    pip_height: float = 18.0  # D07 PIP 관절 높이 (최대)
+    # --- 환측: 잔존부 (중간 소켓) ---
+    stump_length: float = 12.0  # D08 PIP 중심 → 잔존부 끝
+    stump_width: float = 17.0  # D09 잔존부 시작 폭 (PIP 주름 3 mm 앞)
+    stump_height: float = 15.0  # D10 잔존부 시작 높이
+    stump_circumference: float = 50.0  # D11 잔존부 시작 둘레
+    stump_tip_width: float = 15.0  # D12 잔존부 끝 2 mm 몸쪽 폭
+    stump_tip_height: float = 13.0  # D13 잔존부 끝 2 mm 몸쪽 높이
+    # --- 환측: MCP (B형 전용, A형 계산에는 안 씀) ---
+    mcp_width: float = 22.0  # D14 MCP 관절 폭
+    mcp_height: float = 20.0  # D15 MCP 관절 높이
     # --- 건측 (반대손 같은 손가락): 의수가 복원할 목표 크기 ---
-    middle_length: float = 25.0  # D9  PIP 중심 → DIP 중심 (중간마디 길이)
-    distal_length: float = 21.0  # D10 DIP 중심 → 손끝 (끝마디 길이)
-    dip_width: float = 17.0  # D11 DIP 관절 폭
-    dip_height: float = 15.0  # D12 DIP 관절 높이
+    contra_proximal_length: float = 42.0  # D16 MCP 중심 → PIP 중심 (양손 대칭 확인)
+    middle_length: float = 25.0  # D17 PIP 중심 → DIP 중심 (= A형 4절 링크 지면 길이)
+    distal_length: float = 21.0  # D18 DIP 중심 → 손끝
+    dip_width: float = 17.0  # D19 DIP 관절 폭
+    dip_height: float = 15.0  # D20 DIP 관절 높이
+    tip_width: float = 15.0  # D21 손톱 중간 위치의 손끝 폭
+    tip_height: float = 12.0  # D22 손톱 중간 위치의 손끝 높이
 
     def validate(self) -> None:
         for f in fields(self):
@@ -53,10 +65,10 @@ class FingerDimensions:
             if not (isinstance(v, (int, float)) and math.isfinite(v) and v > 0):
                 raise ConfigError(f"finger.{f.name} 는 양수여야 합니다 (현재 {v!r})")
         if not 5.0 <= self.proximal_length <= 80.0:
-            raise ConfigError(f"근위지골 길이 D1={self.proximal_length} mm 는 범위(5~80) 밖입니다")
+            raise ConfigError(f"근위지골 길이 D01={self.proximal_length} mm 는 범위(5~80) 밖입니다")
         if self.stump_length >= self.middle_length:
             raise ConfigError(
-                f"잔존 길이 D6={self.stump_length} mm 가 중간마디 목표 길이 D9={self.middle_length} mm 이상입니다. "
+                f"잔존 길이 D08={self.stump_length} mm 가 중간마디 목표 길이 D17={self.middle_length} mm 이상입니다. "
                 "DIP 가 남아 있다면 A형(PIP 구동) 대상이 아닐 수 있습니다."
             )
 
@@ -126,8 +138,8 @@ class DesignLimits:
     pivot_clearance_mm: float = 3.0  # 커플러 중심선과 PIP/DIP 힌지 중심 사이 최소 거리
     dip_min_deg: float = -5.0  # 과신전 한계
     dip_max_deg: float = 95.0  # 기구적 최대 굽힘
-    crank_x_range_frac: tuple[float, float] = (-0.5, 0.0)  # A 핀 x 범위 / D1 (근위 링 위)
-    rocker_x_range_frac: tuple[float, float] = (-0.6, 0.4)  # B 핀 x 범위 (음수: /D9, 양수: /D10)
+    crank_x_range_frac: tuple[float, float] = (-0.5, 0.0)  # A 핀 x 범위 / D01 (근위 링 위, 하한은 -D05 로도 제한)
+    rocker_x_range_frac: tuple[float, float] = (-0.6, 0.4)  # B 핀 x 범위 (음수: ×DIP 힌지 x(기본 D17), 양수: ×D18)
     dip_end_clearance_mm: float = 4.0  # 잔존부 끝 → DIP 힌지 중심 최소 거리 (소켓 벽 + 힌지 보스)
 
     def validate(self) -> None:
@@ -188,6 +200,8 @@ class ATypeConfig:
     target: TargetSpec = field(default_factory=TargetSpec)
     design: DesignLimits = field(default_factory=DesignLimits)
     optimizer: OptimizerSettings = field(default_factory=OptimizerSettings)
+    # YAML 에 값이 없어서 기본값(실측 아님)을 쓴 치수 항목 이름. 비교·저장에서는 제외.
+    defaulted_finger_fields: tuple[str, ...] = field(default=(), compare=False)
 
     def validate(self) -> "ATypeConfig":
         self.finger.validate()
@@ -199,6 +213,7 @@ class ATypeConfig:
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
+        d.pop("defaulted_finger_fields", None)
         d["target"]["table"] = [list(p) for p in self.target.table]
         d["design"]["crank_x_range_frac"] = list(self.design.crank_x_range_frac)
         d["design"]["rocker_x_range_frac"] = list(self.design.rocker_x_range_frac)
@@ -289,7 +304,9 @@ def config_from_dict(raw: dict[str, Any]) -> ATypeConfig:
     if unknown:
         raise ConfigError(f"알 수 없는 최상위 항목: {sorted(unknown)}")
     parts = {name: _build(cls, raw.get(name), name) for name, cls in _SECTIONS.items()}
-    return ATypeConfig(**parts).validate()
+    given = raw.get("finger") or {}
+    defaulted = tuple(f.name for f in fields(FingerDimensions) if f.name not in given)
+    return ATypeConfig(**parts, defaulted_finger_fields=defaulted).validate()
 
 
 def load_config(path: str | Path) -> ATypeConfig:

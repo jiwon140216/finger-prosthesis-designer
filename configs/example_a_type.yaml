@@ -1,22 +1,35 @@
 # A형(PIP 구동) 손가락 의수 설계 입력 예시
 # 단위: 길이 mm, 각도 deg
-# 치수 12곳은 팀 정의 전 '임시 정의' 입니다 (docs/dimensions_12.md 참고). 값은 성인 검지 대략치.
+# 치수 정의·측정법: docs/dimensions.md (그림 포함). 아래 값은 성인 검지 대략치이며 실측값이 아님.
+# 빠진 항목은 기본값으로 계산하고 보고서에 '기본값 사용' 으로 표시됩니다.
 
 finger:
-  # --- 다친 손가락 (환측) ---
-  proximal_length: 42.0   # D1  MCP 중심 → PIP 중심
-  proximal_width: 19.0    # D2  근위지골 중간 폭 (좌우)
-  proximal_height: 17.0   # D3  근위지골 중간 높이 (손등-손바닥)
-  pip_width: 20.0         # D4  PIP 관절 폭
-  pip_height: 18.0        # D5  PIP 관절 높이
-  stump_length: 12.0      # D6  PIP 중심 → 잔존 중간마디 끝
-  stump_width: 17.0       # D7  잔존부 폭
-  stump_height: 15.0      # D8  잔존부 높이
+  # --- 다친 손가락 (환측): 근위지골·PIP ---
+  proximal_length: 42.0         # D01 측면, MCP 중심 → PIP 중심
+  proximal_width: 19.0          # D02 근위지골 중간 폭
+  proximal_height: 17.0         # D03 근위지골 중간 높이
+  proximal_circumference: 57.0  # D04 근위지골 중간 둘레 (종이띠)
+  ring_zone_length: 22.0        # D05 손바닥면, 손가락 뿌리 주름 → PIP 주름
+  pip_width: 20.0               # D06 PIP 관절 최대 폭
+  pip_height: 18.0              # D07 PIP 관절 최대 높이
+  # --- 환측: 잔존부 ---
+  stump_length: 12.0            # D08 측면, PIP 중심 → 잔존부 끝
+  stump_width: 17.0             # D09 PIP 주름 3 mm 앞 폭
+  stump_height: 15.0            # D10 같은 위치 높이
+  stump_circumference: 50.0     # D11 같은 위치 둘레 (종이띠)
+  stump_tip_width: 15.0         # D12 잔존부 끝 2 mm 몸쪽 폭
+  stump_tip_height: 13.0        # D13 같은 위치 높이
+  # --- 환측: MCP (B형용, A형 계산에는 안 씀) ---
+  mcp_width: 22.0               # D14 주먹 쥔 상태 너클 폭
+  mcp_height: 20.0              # D15 너클 꼭대기 ↔ 손바닥면
   # --- 반대손 같은 손가락 (건측) ---
-  middle_length: 25.0     # D9  PIP 중심 → DIP 중심
-  distal_length: 21.0     # D10 DIP 중심 → 손끝
-  dip_width: 17.0         # D11 DIP 관절 폭
-  dip_height: 15.0        # D12 DIP 관절 높이
+  contra_proximal_length: 42.0  # D16 측면, MCP 중심 → PIP 중심
+  middle_length: 25.0           # D17 측면, PIP 중심 → DIP 중심  (★ 가장 중요)
+  distal_length: 21.0           # D18 측면, DIP 중심 → 손끝
+  dip_width: 17.0               # D19 DIP 관절 최대 폭
+  dip_height: 15.0              # D20 DIP 관절 최대 높이
+  tip_width: 15.0               # D21 손톱 가운데 위치 손끝 폭
+  tip_height: 12.0              # D22 같은 위치 손끝 높이
 
 motion:
   pip_min_deg: 0          # 남은 PIP 관절의 굽힘 범위 (측정값)
@@ -37,8 +50,8 @@ design:
   pivot_clearance_mm: 3.0    # 커플러와 힌지 중심 최소 거리 (링크가 힌지와 같은 층일 때)
   dip_min_deg: -5
   dip_max_deg: 95
-  crank_x_range_frac: [-0.5, 0.0]    # 크랭크 핀 x 범위 / D1 (0 = PIP 중심. 양수면 PIP 너머로 뻗은 돌기)
-  rocker_x_range_frac: [-0.6, 0.4]   # 로커 핀 x 범위 (음수 x D9, 양수 x D10)
+  crank_x_range_frac: [-0.5, 0.0]    # 크랭크 핀 x 범위 / D01 (0 = PIP 중심. 양수면 PIP 너머로 뻗은 돌기). 하한은 -D05 로도 제한
+  rocker_x_range_frac: [-0.6, 0.4]   # 로커 핀 x 범위 (음수 x D17, 양수 x D18)
   dip_end_clearance_mm: 4.0          # 잔존부 끝 → DIP 힌지 최소 거리
 
 optimizer:
