@@ -191,6 +191,62 @@ class OptimizerSettings:
 
 
 # ---------------------------------------------------------------------------
+# 5. 부품 치수 (3D 모델·강도 계산)
+# ---------------------------------------------------------------------------
+@dataclass(frozen=True)
+class PartSettings:
+    """링크·옆판·핀·껍데기 치수 [mm]. 3D 모델(fpd.cad)과 정역학·FEM(fpd.statics, fpd.fem)이 같은 값을 쓴다.
+
+    옆판 구조 (손가락 양옆, 안쪽부터): 1층 = 중간 소켓 옆판(PIP·DIP 힌지), 2층 = 근위 링 옆판·끝마디 귀(lug),
+    3층 = 커플러. 그래서 손가락 폭 + 2 x (옆판 2장 + 커플러 + 틈) 만큼 넓어진다.
+    """
+
+    pin_diameter_mm: float = 2.0  # 핀(스테인리스) 지름. 구멍도 같은 값으로 모델링
+    link_width_mm: float = 5.0  # 커플러 폭 (양끝 반원 지름과 같음)
+    link_thickness_mm: float = 2.0  # 커플러 두께 (측면 방향)
+    plate_thickness_mm: float = 2.0  # 옆판·귀 두께
+    edge_margin_mm: float = 2.0  # 핀 구멍 가장자리 → 보스 바깥 (보스 반지름 = 핀/2 + 이 값)
+    fit_clearance_mm: float = 0.3  # 손가락 표면 ↔ 링·소켓 안쪽 틈
+    shell_wall_mm: float = 1.6  # 링·소켓 벽 두께
+    layer_gap_mm: float = 0.3  # 옆판 층 사이 틈 (마찰·출력 공차)
+    link_sides: int = 2  # 커플러 개수 (양쪽 = 2, 한쪽 = 1)
+
+    @property
+    def boss_radius_mm(self) -> float:
+        return self.pin_diameter_mm / 2.0 + self.edge_margin_mm
+
+    def validate(self) -> None:
+        for f in fields(self):
+            v = getattr(self, f.name)
+            if f.name == "link_sides":
+                if v not in (1, 2):
+                    raise ConfigError("parts.link_sides 는 1 또는 2 여야 합니다")
+            elif v <= 0:
+                raise ConfigError(f"parts.{f.name} 는 양수여야 합니다 (현재 {v})")
+        if self.link_width_mm <= self.pin_diameter_mm + 1.0:
+            raise ConfigError("parts.link_width_mm 는 핀 지름 + 1 mm 보다 커야 합니다 (구멍 양옆 살 0.5 mm 이상)")
+
+
+# ---------------------------------------------------------------------------
+# 6. 강도 해석 설정
+# ---------------------------------------------------------------------------
+@dataclass(frozen=True)
+class AnalysisSettings:
+    required_safety_factor: float = 2.0  # 출력 부품 정적 안전계수 목표 (FDM 이방성·결함을 감안)
+    tip_force_angle_deg: float = 0.0  # 손끝 하중 방향: 0 = 손끝 바닥면에 수직(손등 쪽으로 미는 집기 반력), + 면 손끝→몸쪽 성분
+    fem_mesh_size_mm: float = 1.0  # FEM 기본 요소 크기
+    fem_hole_mesh_size_mm: float = 0.35  # 핀 구멍 주변 요소 크기 (응력 집중)
+
+    def validate(self) -> None:
+        if self.required_safety_factor < 1.0:
+            raise ConfigError("analysis.required_safety_factor 는 1 이상이어야 합니다")
+        if not -60.0 <= self.tip_force_angle_deg <= 60.0:
+            raise ConfigError("analysis.tip_force_angle_deg 는 -60~60° 범위여야 합니다")
+        if not 0.1 <= self.fem_hole_mesh_size_mm <= self.fem_mesh_size_mm <= 5.0:
+            raise ConfigError("analysis: 0.1 ≤ fem_hole_mesh_size_mm ≤ fem_mesh_size_mm ≤ 5 이어야 합니다")
+
+
+# ---------------------------------------------------------------------------
 # 전체 설정
 # ---------------------------------------------------------------------------
 @dataclass(frozen=True)
@@ -200,6 +256,8 @@ class ATypeConfig:
     target: TargetSpec = field(default_factory=TargetSpec)
     design: DesignLimits = field(default_factory=DesignLimits)
     optimizer: OptimizerSettings = field(default_factory=OptimizerSettings)
+    parts: PartSettings = field(default_factory=PartSettings)
+    analysis: AnalysisSettings = field(default_factory=AnalysisSettings)
     # YAML 에 값이 없어서 기본값(실측 아님)을 쓴 치수 항목 이름. 비교·저장에서는 제외.
     defaulted_finger_fields: tuple[str, ...] = field(default=(), compare=False)
 
@@ -209,6 +267,8 @@ class ATypeConfig:
         self.target.validate(self.motion)
         self.design.validate()
         self.optimizer.validate()
+        self.parts.validate()
+        self.analysis.validate()
         unknown = set(self.defaulted_finger_fields) - {f.name for f in fields(FingerDimensions)}
         if unknown:
             raise ConfigError(f"defaulted_finger_fields 에 알 수 없는 항목: {sorted(unknown)}")
@@ -253,6 +313,8 @@ _SECTIONS = {
     "target": TargetSpec,
     "design": DesignLimits,
     "optimizer": OptimizerSettings,
+    "parts": PartSettings,
+    "analysis": AnalysisSettings,
 }
 
 

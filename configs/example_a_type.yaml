@@ -67,3 +67,20 @@ optimizer:
   tolerance_sigma_mm: 0.2              # 제작 공차 가정 (FDM 핀 위치 오차)
   tolerance_samples: 300
   coupler_adjust_range_mm: 1.0         # 조립 후 커플러 길이 조절 가능 범위 ±
+
+parts:                     # 3D 모델·강도 계산용 부품 치수 [mm]
+  pin_diameter_mm: 2.0     # 스테인리스 핀 지름
+  link_width_mm: 5.0       # 커플러 폭
+  link_thickness_mm: 2.0   # 커플러 두께
+  plate_thickness_mm: 2.0  # 옆판·귀 두께
+  edge_margin_mm: 2.0      # 핀 구멍 가장자리 → 보스 바깥
+  fit_clearance_mm: 0.3    # 손가락 ↔ 링·소켓 틈
+  shell_wall_mm: 1.6       # 링·소켓 벽 두께
+  layer_gap_mm: 0.3        # 옆판 층 사이 틈
+  link_sides: 2            # 커플러 개수 (양쪽 2 / 한쪽 1)
+
+analysis:
+  required_safety_factor: 2.0   # 출력 부품 안전계수 목표
+  tip_force_angle_deg: 0        # 0 = 손끝 바닥에 수직인 집기 반력
+  fem_mesh_size_mm: 1.0         # FEM 요소 크기
+  fem_hole_mesh_size_mm: 0.35   # 핀 구멍 주변 요소 크기
