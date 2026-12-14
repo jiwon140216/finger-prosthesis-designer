@@ -1,0 +1,121 @@
+name: tests (Windows)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    # 기본 의존성만 (numpy·scipy·matplotlib·PyYAML). 3D·FEM·창 시험은 건너뜀
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: python -m pip install -e ".[dev]"
+      - name: Test
+        run: python -m pytest
+      - name: CLI smoke run
+        run: |
+          fpd init-config ci.yaml
+          fpd a-type ci.yaml --out "results\ci 결과" --quick --no-anim
+
+  full:
+    # 실행파일과 같은 고정 버전으로 3D(CadQuery)·FEM(Gmsh, scikit-fem)·창(PySide6) 시험까지
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: packaging/requirements-build.txt
+      - name: Install
+        run: |
+          python -m pip install -r packaging/requirements-build.txt
+          python -m pip install -e . --no-deps
+      - name: Test
+        run: python -m pytest
+      - name: CLI with 3D and FEM
+        run: fpd a-type configs\work_a_type.yaml --out "results\ci fem" --quick --no-anim --fem
+
+  source-venv:
+    # README '소스로 실행 (개발용)' 순서 그대로 새 가상환경에서: 설치 → 계산 → 자체 시험 → 기준값 비교 → 창 프로그램 시작·종료
+    # pinned = README 권장 (exe 와 같은 고정 버전), extras = pip install -e ".[dev,all]" (그때그때 최신 버전)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        install: [pinned, extras]
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Create venv and install (PowerShell, README 2단계와 같은 명령)
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          mkdir reports | Out-Null
+          python -m venv .venv
+          .venv\Scripts\python --version
+          .venv\Scripts\python -m pip install --upgrade pip
+          if ("${{ matrix.install }}" -eq "pinned") {
+            .venv\Scripts\python -m pip install -r packaging\requirements-build.txt
+            .venv\Scripts\python -m pip install -e . --no-deps
+          } else {
+            .venv\Scripts\python -m pip install -e ".[dev,all]"
+          }
+          .venv\Scripts\python -m pip check
+          .venv\Scripts\python -m pip freeze > reports\pip_freeze.txt
+      - name: Selftest (cmd, README 2단계 마지막 줄)
+        shell: cmd
+        run: .venv\Scripts\python -m fpd selftest --out selftest_result
+      - name: Design (CLI, 3D model)
+        shell: cmd
+        run: |
+          .venv\Scripts\python -m fpd a-type configs\example_a_type.yaml --out "results\소스 실행" --quick --no-anim --cad || exit /b 1
+          dir "results\소스 실행\cad"
+      - name: Update step is a no-op when nothing changed (README 3단계)
+        if: matrix.install == 'pinned'
+        shell: cmd
+        run: .venv\Scripts\python -m pip install -r packaging\requirements-build.txt
+      - name: Baseline compare (same dimensions and loads)
+        shell: cmd
+        run: .venv\Scripts\python -m fpd baseline --ref tests\golden\example_a_type.json --report reports\baseline_compare.md
+      - name: GUI starts and closes cleanly
+        shell: pwsh
+        run: |
+          $env:FPD_SMOKE_EXIT = "$PWD\reports\gui_smoke.txt"
+          $t0 = Get-Date
+          $p = Start-Process -FilePath ".venv\Scripts\python.exe" -ArgumentList "-m","fpd","gui","configs\example_a_type.yaml" -PassThru -Wait -RedirectStandardError reports\gui_stderr.txt
+          "GUI exit=$($p.ExitCode), $([math]::Round(((Get-Date) - $t0).TotalSeconds,1)) s"
+          Copy-Item "$env:LOCALAPPDATA\FingerProsthesisDesigner\last_run.log" reports\gui_last_run.log -ErrorAction SilentlyContinue
+          "--- smoke ---"; Get-Content $env:FPD_SMOKE_EXIT -ErrorAction SilentlyContinue
+          "--- stderr ---"; Get-Content reports\gui_stderr.txt -Tail 40 -ErrorAction SilentlyContinue
+          if (!(Test-Path $env:FPD_SMOKE_EXIT)) { throw "창이 뜨지 않았습니다 (exit=$($p.ExitCode))" }
+          if ($p.ExitCode -ne 0) { throw "창 프로그램이 비정상 종료 (exit=$($p.ExitCode))" }
+          if (!(Select-String -Path $env:FPD_SMOKE_EXIT -Pattern '^close=ok' -Quiet)) { throw "창이 정상적으로 닫히지 않음" }
+          # 그래픽 카드가 없는 서버라 소스 실행(Mesa 미포함)에서는 3D 대신 정지 그림으로 바뀌는 게 정상
+          Get-Content $env:FPD_SMOKE_EXIT | Select-String '^(gl_probe|view|vtk_pixel)='
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: source-venv-${{ matrix.install }}
+          path: |
+            reports
+            selftest_result

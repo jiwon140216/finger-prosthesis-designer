@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "finger-prosthesis-designer"
+version = "0.1.0"
+description = "맞춤형 손가락 의수 자동 설계 프로그램 (A형: 운동학·최적화·정역학·3D·FEM·창 프로그램)"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.10",
+    "matplotlib>=3.7",
+    "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+# 3D 모델 (CadQuery / OpenCascade)
+cad = ["cadquery>=2.4"]
+# 프로그램 안 FEM (Gmsh 메쉬 + scikit-fem 풀이 + pyamg 반복 풀이, .vtu 저장에 pyvista)
+fem = ["cadquery>=2.4", "gmsh>=4.11", "scikit-fem>=9", "pyamg>=5", "pyvista>=0.43"]
+# 창 프로그램 (PySide6 + VTK 3D 화면)
+gui = ["PySide6>=6.6", "pyvista>=0.43", "pyvistaqt>=0.13", "qtpy>=2.4"]
+all = [
+    "cadquery>=2.4", "gmsh>=4.11", "scikit-fem>=9", "pyamg>=5",
+    "pyvista>=0.43", "pyvistaqt>=0.13", "qtpy>=2.4", "PySide6>=6.6",
+]
+build = ["pyinstaller>=6.10"]
+
+[project.scripts]
+fpd = "fpd.cli:main"
+
+[project.gui-scripts]
+fpd-gui = "fpd.gui.app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+fpd = ["assets/*.png"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+markers = ["slow: 전체 최적화를 돌리는 느린 테스트 (pytest -m 'not slow' 로 제외 가능)"]
