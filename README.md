@@ -96,8 +96,9 @@ exe 는 큰 단계가 끝날 때만 만듭니다. 아래 순서는 GitHub Window
 1. Python **3.12 64비트** (python.org → Windows installer (64-bit)). 설치 첫 화면에서 "Add python.exe to PATH" 체크.
    확인: `py -3.12 --version` → `Python 3.12.x`. 3.13 이상은 아직 확인 안 함.
 2. Git for Windows (기본값으로 설치). 설치 뒤 cmd 창을 새로 열어야 `git` 이 잡힙니다.
+3. 저장소 접근: 공개 저장소면 그대로 받을 수 있고, 비공개로 보인다면 GitHub 계정이 저장소에 초대돼 있어야 합니다 (초대 메일 수락).
 
-**1. 받기 (처음 한 번)** — 공개 저장소라 GitHub 로그인 없이 받을 수 있습니다 (로그인 창이 뜨면 "Sign in with your browser" 로 로그인해도 됩니다).
+**1. 받기 (처음 한 번)** — `git clone` 때 GitHub 로그인 창이 뜨면 "Sign in with your browser" 로 로그인합니다 (저장소가 비공개면 초대받은 계정으로).
 경로는 한글·공백·OneDrive 폴더를 피해 `C:\fpd` 를 권장합니다 (가상환경이 약 2 GB).
 
 ```bat
