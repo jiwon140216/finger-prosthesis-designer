@@ -1,5 +1,53 @@
 # finger-prosthesis-designer
 
+An automatic designer for a **custom four-bar-linkage finger prosthesis**. Give it a set of hand measurements and it produces a linkage design, a statics/strength check, a 3D model (STL/STEP), and an in-app FEM stress analysis — packaged as a PySide6 desktop application and a Windows executable.
+
+Capstone design project, Mechanical Engineering, Tech University of Korea (2026.12 – 2027.6).
+The current scope is **type A**: amputation between fingertip and middle phalanx with the PIP joint preserved; the four-bar linkage drives the DIP joint from the remaining proximal joint.
+
+## What it does
+
+| Stage | Result |
+|---|---|
+| Input | 22 hand/finger measurements (D01–D22) from a table or YAML, with automatic plausibility checks and a measurement guide |
+| Kinematics | Freudenstein closed-form four-bar position and velocity, transmission angle, fingertip trajectory, self-interference and protrusion checks |
+| Optimization | Differential evolution → Nelder–Mead over 4 linkage families: top 3 designs plus a Monte Carlo sensitivity study of manufacturing tolerances |
+| Statics | Free-body diagram of the fingertip load → coupler and pin forces, required user PIP torque, analytic strength checks (bearing, tear-out, pin shear, Euler buckling, root bending) for PLA, PA12 and SUS304, cross-checked by the principle of virtual work |
+| FEM (in-app) | Gmsh tetrahedral mesh → scikit-fem quadratic linear elasticity with cosine pin-bearing loads, free-body loading (inertia relief + 3-2-1 constraints) and AMG-CG; stress contours in the GUI and `.vtu` export for ParaView |
+| 3D model | CadQuery parametric parts (proximal ring, middle socket, distal segment, coupler, pins), three-layer side-plate layout, per-pose assembly, boolean interference check, STL/STEP export |
+| Desktop app | PySide6 + VTK: measurements → design → interactive 3D with a PIP slider → FEM stress colours → save the report, STL, STEP and FEM results |
+| Windows build | PyInstaller one-folder and one-file builds, built and self-tested by GitHub Actions and published to the `windows-build` release |
+
+**Tech:** Python 3.12 · SciPy · NumPy · CadQuery/OCCT · Gmsh · scikit-fem · pyamg · PySide6 · pyvista/VTK · PyInstaller · pytest · GitHub Actions
+
+Before the main window uses VTK, a child process probes the 3D path; on machines without an OpenGL 3.2 driver the application switches to a bundled Mesa software renderer (llvmpipe, MIT) or to a static preview instead of crashing.
+
+## Status and limitations
+
+- The 3D parts are a **concept model**: print tolerances, supports and pin retention are not included.
+- FEM uses a linear isotropic material and does not model FDM layer-to-layer strength; the proximal ring and middle socket are checked analytically only.
+- ANSYS cross-validation is still to do, and type B (MCP-driven) is planned.
+- Gmsh is **GPL**, so redistributing the executable has to follow GPL terms; Mesa is MIT.
+
+## Quick start
+
+Windows, nothing to install: Releases → `windows-build` → unzip `FingerProsthesisDesigner-win64.zip` → run `FingerProsthesisDesigner.exe`.
+
+From source (Python 3.12, 64-bit):
+
+```bat
+git clone https://github.com/jiwon140216/finger-prosthesis-designer.git
+cd finger-prosthesis-designer
+py -3.12 -m venv .venv
+.venv\Scripts\python -m pip install -r packaging\requirements-build.txt
+.venv\Scripts\python -m pip install -e . --no-deps
+.venv\Scripts\python -m fpd gui configs\example_a_type.yaml
+```
+
+More detail, in Korean, follows below: source setup and troubleshooting, command-line use, tests, before/after baseline comparison, and building the executable. Design documentation: [kinematics](docs/a_type_kinematics.md) · [dimensions](docs/dimensions.md) · [statics and FEM](docs/statics_fem.md).
+
+---
+
 맞춤형 손가락 의수 자동 설계 프로그램 (종합설계, 2026.12 ~ 2027.6).
 손가락 치수를 넣으면 링크 설계 → 운동 확인 → (이후) 강도 해석 → 3D 제작 파일까지 자동으로 만드는 것이 목표입니다.
 
@@ -48,9 +96,8 @@ exe 는 큰 단계가 끝날 때만 만듭니다. 아래 순서는 GitHub Window
 1. Python **3.12 64비트** (python.org → Windows installer (64-bit)). 설치 첫 화면에서 "Add python.exe to PATH" 체크.
    확인: `py -3.12 --version` → `Python 3.12.x`. 3.13 이상은 아직 확인 안 함.
 2. Git for Windows (기본값으로 설치). 설치 뒤 cmd 창을 새로 열어야 `git` 이 잡힙니다.
-3. 비공개 저장소라 GitHub 계정이 저장소에 초대돼 있어야 합니다 (초대 메일 수락).
 
-**1. 받기 (처음 한 번)** — 처음 `git clone` 때 GitHub 로그인 창이 뜨면 "Sign in with your browser" 로 로그인.
+**1. 받기 (처음 한 번)** — 공개 저장소라 GitHub 로그인 없이 받을 수 있습니다 (로그인 창이 뜨면 "Sign in with your browser" 로 로그인해도 됩니다).
 경로는 한글·공백·OneDrive 폴더를 피해 `C:\fpd` 를 권장합니다 (가상환경이 약 2 GB).
 
 ```bat
@@ -63,15 +110,12 @@ git clone https://github.com/jiwon140216/finger-prosthesis-designer.git
 
 ```bat
 cd C:\fpd\finger-prosthesis-designer
-git checkout claude/project-thread-166lh2
 py -3.12 -m venv .venv
 .venv\Scripts\python -m pip install --upgrade pip
 .venv\Scripts\python -m pip install -r packaging\requirements-build.txt
 .venv\Scripts\python -m pip install -e . --no-deps
 .venv\Scripts\python -m fpd selftest --out selftest_result
 ```
-
-(`git checkout` 줄은 PR 이 main 에 합쳐지면 필요 없습니다.)
 
 **3. 실행 / 다음부터 (업데이트 + 실행)**
 
@@ -99,7 +143,7 @@ git pull
 |---|---|
 | `'py'은(는) 내부 또는 외부 명령...` / `No suitable Python runtime found` | Python 3.12 가 없음 → 0-1 다시 (설치 프로그램의 "py launcher" 포함) |
 | `'git'은(는) 내부 또는 외부 명령...` | Git 설치 뒤 명령 창을 새로 열지 않음 |
-| `Repository not found` / `403` (git clone) | 저장소 초대를 수락 안 했거나 다른 계정으로 로그인 → 초대 수락, Windows '자격 증명 관리자'에서 github.com 항목 지우고 다시 |
+| `Repository not found` / `403` (git clone) | 주소 오타이거나 다른 계정 자격 증명이 저장돼 있음 → Windows '자격 증명 관리자'에서 github.com 항목 지우고 다시 |
 | `No matching distribution found` (pip) | 가상환경이 3.12 64비트가 아님 → `.venv` 폴더를 지우고 2단계를 처음부터 |
 | `지정된 경로를 찾을 수 없습니다` / `.venv\Scripts\python` 없음 | `cd C:\fpd\finger-prosthesis-designer` 를 안 했거나 2단계 venv 생성 실패 |
 | 창에 3D 대신 정지 그림 | 위 '3D 화면' 참고. 창 아래 상태 표시줄의 "3D 화면 사용: …" 문구를 보내 주세요 |
