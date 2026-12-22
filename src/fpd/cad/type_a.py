@@ -162,9 +162,9 @@ def proximal_ring(design: ATypeDesign, cfg: ATypeConfig, L: Layout | None = None
     body = body.fuse(_box(x0, x1, -h_att, h_att, -L.z2o, L.z2o))  # 링 ↔ 옆판 연결 살
     body = body.cut(_loft([(x0 - 1, ai, bi), (x1 + 1, ai, bi)]))  # 손가락 자리
     # 2층 옆판 안쪽(1층 자리)은 비운다: 소켓 옆판이 PIP 힌지 둘레로 들어온다
-    body = body.cut(_box(x1, 50, -50, 50, -L.z2 + 1e-3, L.z2 - 1e-3))
+    body = body.cut(_box(x1, 50, -50, 50, -L.z2, L.z2))
     for poly in _ring_relief(design, cfg, L):  # 최대 굽힘에서 소켓 손바닥 쪽이 들어오는 자리
-        body = body.cut(_plate(poly, -L.z2 + 1e-3, L.z2 - 1e-3))
+        body = body.cut(_plate(poly, -L.z2, L.z2))
     for c, r in (((0.0, 0.0), L.r_run), (design.crank_pin, L.r_press)):  # 옆판만 뚫는다 (손가락 쪽은 막힘)
         body = body.cut(_hole(c, r, L.z2, L.z2o + 1))
     return body.clean()
@@ -194,11 +194,11 @@ def middle_socket(design: ATypeDesign, cfg: ATypeConfig, L: Layout | None = None
     if web_x1 > se:
         body = body.fuse(_box(se - 0.5, web_x1, -0.6 * Rn, 0.6 * Rn, -L.z1o, L.z1o))
     body = body.cut(_loft([(-1.0, *cav0), (0.0, *cav0), (f.stump_length + fit, *cav1)]))  # 잔존부 자리
-    body = body.cut(_box(-50, s0, -50, 50, -L.z1 + 1e-3, L.z1 - 1e-3))  # PIP 관절 자리
+    body = body.cut(_box(-50, s0, -50, 50, -L.z1, L.z1))  # PIP 관절 자리
     # 손바닥 쪽 정리: PIP 쪽은 소켓 테두리를 x < palm_trim 까지 열고, DIP 쪽은 마이터
-    body = body.cut(_box(-50, _palm_trim_x(cfg, L), -50, 0.0, -L.z1 + 1e-3, L.z1 - 1e-3))
+    body = body.cut(_box(-50, _palm_trim_x(cfg, L), -50, 0.0, -L.z1, L.z1))
     # 마이터는 몸통(옆판 안쪽)만 깎는다: 옆판의 O4 보스를 자르면 핀 구멍이 열린다
-    body = body.cut(_palmar_wedge(o4, L.dip_miter_deg, "behind", zh=L.z1 - 1e-3))
+    body = body.cut(_palmar_wedge(o4, L.dip_miter_deg, "behind", zh=L.z1))
     body = body.fuse(_zcyl(o4, Rn, -L.z1, L.z1))  # 코 원통 (옆판에 붙음. 끝마디는 오목면으로 피함)
     body = body.cut(_hole((0.0, 0.0), L.r_press, L.z1 + p.pin_floor_mm, L.z1o + 1))  # 손가락 쪽 바닥을 남긴 막힌 구멍
     body = body.cut(_hole(o4, L.r_press, L.z1, L.z1o + 1))  # 옆판 두 장에만 압입

@@ -51,7 +51,7 @@ def test_golden_fem(ref):
     cfg, design = B.baseline_config(ref), B.design_from_dict(ref["design"])
     values = B.measure(cfg, design, fem=True, fem_mesh=tuple(ref["settings"]["fem_mesh_mm"]))
     keys = [k for k in ref["values"] if k.startswith(B.FEM_PREFIX)]
-    assert len(keys) == 20
+    assert len(keys) == 40
     _check(ref, values, keys)
 
 

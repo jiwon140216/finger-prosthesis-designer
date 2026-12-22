@@ -72,18 +72,18 @@ def run_cad(cfg: ATypeConfig, cand: Candidate, progress=None, check_interference
 def run_fem(
     cfg: ATypeConfig,
     cand: Candidate,
-    parts: tuple[str, ...] = ("커플러", "끝마디"),
+    parts: tuple[str, ...] | None = None,
     load_cases: tuple[LoadCase, ...] = LOAD_CASES,
     progress=None,
 ) -> list:
-    from .fem.parts import coupler_fem, distal_fem, mesh_coupler, mesh_distal
+    from .fem.parts import FEM_PARTS
 
     say = progress or (lambda m: None)
     out = []
-    for part in parts:
+    for part in parts or FEM_PARTS:
+        mesh_fn, fn, _ = FEM_PARTS[part]
         say(f"{part}: 메쉬 만드는 중 (Gmsh)...")
-        mesh = mesh_coupler(cand.design, cfg) if part == "커플러" else mesh_distal(cand.design, cfg)
-        fn = coupler_fem if part == "커플러" else distal_fem
+        mesh = mesh_fn(cand.design, cfg)
         for lc in load_cases:
             say(f"{part}: {lc.name} 해석 중 (절점 {mesh.n_nodes:,}개, 사면체 {mesh.n_tets:,}개)...")
             out.append(fn(cand.design, cfg, lc, mesh))
@@ -125,9 +125,10 @@ def save_bundle(bundle: DesignBundle, out: Path, progress=None) -> dict[str, Pat
     if bundle.fem:
         fem_dir = out / "fem"
         fem_dir.mkdir(exist_ok=True)
-        names = {"커플러": "coupler", "끝마디": "distal"}
+        from .fem.parts import FEM_PARTS
+
         for pf in bundle.fem:
-            name = f"{names.get(pf.part, 'part')}_{pf.load_case.key}.vtu"
+            name = f"{FEM_PARTS[pf.part][2]}_{pf.load_case.key}.vtu"
             files[name] = fem_to_vtu(pf, fem_dir / name)
     files["strength.json"] = out / "strength.json"
     files["strength.json"].write_text(json.dumps(strength_dict(bundle), ensure_ascii=False, indent=2), encoding="utf-8")
@@ -167,6 +168,8 @@ def strength_dict(bundle: DesignBundle) -> dict:
                 "p995_von_mises_mpa": pf.result.percentile_von_mises(99.5),
                 "safety_factor": pf.safety_factor,
                 "max_displacement_mm": pf.result.max_displacement,
+                "pip_deg": pf.pip_deg,
+                "contact_pressure_mpa": pf.contact_pressure_mpa,
                 "nodes": len(pf.result.points),
                 "tets": len(pf.result.tets),
                 "dofs": pf.result.n_dofs,

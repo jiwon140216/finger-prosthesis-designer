@@ -112,19 +112,20 @@ def run_selftest(out: Path, render: bool = False) -> int:
     def s_fem():
         import dataclasses
 
-        from .fem.parts import coupler_fem, distal_fem
+        from .fem.parts import FEM_PARTS, SHELL_PARTS
         from .pipeline import fem_to_vtu
         from .statics.materials import LOAD_CASES
 
         cfg, cand = state["cfg"], state["cand"]
         coarse = dataclasses.replace(cfg, analysis=dataclasses.replace(cfg.analysis, fem_mesh_size_mm=3.0, fem_hole_mesh_size_mm=0.6))
         msgs = []
-        for fn in (coupler_fem, distal_fem):
-            pf = fn(cand.design, coarse, LOAD_CASES[0])
+        for part, (_, fn, fname) in FEM_PARTS.items():
+            pose = {"pip_deg": cfg.motion.pip_min_deg} if part in SHELL_PARTS else {}
+            pf = fn(cand.design, coarse, LOAD_CASES[0], **pose)
             r = pf.result
             if not np.isfinite(r.max_von_mises) or r.residual_reaction_ratio > 1e-6 or r.load_imbalance > 0.02:
                 raise RuntimeError(f"{pf.part}: 결과 이상 (최대 {r.max_von_mises}, 잔여 반력 {r.residual_reaction_ratio:.1e})")
-            fem_to_vtu(pf, out / f"fem_{'coupler' if pf.part == '커플러' else 'distal'}.vtu")
+            fem_to_vtu(pf, out / f"fem_{fname}.vtu")
             msgs.append(f"{pf.part} 최대 {r.max_von_mises:.1f} MPa (자유도 {r.n_dofs:,}, {r.solve_seconds:.1f}s)")
         return "; ".join(msgs)
 
@@ -159,7 +160,7 @@ def run_selftest(out: Path, render: bool = False) -> int:
     ok = step("1. 링크 설계 (차분진화, 축소 설정)", s_design)
     ok = ok and step("2. 정역학·강도 (가상일 검산 포함)", s_strength)
     ok = ok and step("3. 3D 모델·간섭·STL/STEP", s_cad)
-    ok = ok and step("4. FEM (커플러·끝마디, 거친 메쉬)", s_fem)
+    ok = ok and step("4. FEM (부품 4개, 거친 메쉬)", s_fem)
     if ok and render:
         ok = step("5. 3D 화면·창 프로그램", s_render)
     total = all(s["ok"] for s in steps)
