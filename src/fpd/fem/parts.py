@@ -438,12 +438,13 @@ def _side_forces(cfg: ATypeConfig, f_cu: np.ndarray, f_rest: np.ndarray) -> dict
 
 def _shell_poses(design: ATypeDesign, cfg: ATypeConfig, load_case: LoadCase, pip_deg: float | None):
     """풀어 볼 자세. 껍데기 부품은 손가락 접촉이 자세마다 달라 커플러 힘이 최대인 자세가 최악이 아닐 수 있다
-    → 그 자세와 굽힘 범위의 처음·가운데·끝을 모두 푼다."""
+    → 그 자세와 굽힘 범위를 4등분한 자세 5개를 모두 푼다 (기본 설계의 링은 75° 가 최악, 50°·100° 보다 30% 넘게 큼)."""
     if pip_deg is not None:
         return [worst_pose(design, cfg, load_case, pip_deg)]
     lf, i = worst_pose(design, cfg, load_case)
     ok = np.flatnonzero(np.isfinite(lf.coupler_force_n))
-    return [(lf, int(j)) for j in sorted({i, ok[0], ok[len(ok) // 2], ok[-1]})]
+    quarters = ok[np.linspace(0, len(ok) - 1, 5).round().astype(int)]
+    return [(lf, int(j)) for j in sorted({i, *quarters})]
 
 
 def _shell_part_fem(part, who, mesh, cfg, load_case, cases, zr, cavity) -> PartFEM:
@@ -530,6 +531,9 @@ def socket_fem(
         cases.append((float(lf.pip_deg[i]), pins, _pose_note(lf, i, contact, N, f_cu + f_rest)))
     return _shell_part_fem("중간 소켓", "잔존부", mesh, cfg, load_case, cases, (L.z1, L.z1o), _stump_cavity(cfg))
 
+
+# 손가락 접촉까지 푸는 부품: 여러 자세를 푸므로, 자체 시험·기준값 비교는 pip_deg 로 자세 하나만 풀어 시간을 줄인다.
+SHELL_PARTS = ("근위 링", "중간 소켓")
 
 # 부품 이름 → (메쉬, 해석, 저장 파일 이름). 명령줄·창·기준값·자체 시험이 같이 쓴다.
 FEM_PARTS = {

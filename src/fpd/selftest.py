@@ -112,7 +112,7 @@ def run_selftest(out: Path, render: bool = False) -> int:
     def s_fem():
         import dataclasses
 
-        from .fem.parts import FEM_PARTS
+        from .fem.parts import FEM_PARTS, SHELL_PARTS
         from .pipeline import fem_to_vtu
         from .statics.materials import LOAD_CASES
 
@@ -120,7 +120,7 @@ def run_selftest(out: Path, render: bool = False) -> int:
         coarse = dataclasses.replace(cfg, analysis=dataclasses.replace(cfg.analysis, fem_mesh_size_mm=3.0, fem_hole_mesh_size_mm=0.6))
         msgs = []
         for part, (_, fn, fname) in FEM_PARTS.items():
-            pose = {"pip_deg": cfg.motion.pip_min_deg} if part in ("근위 링", "중간 소켓") else {}  # 시간 절약: 자세 하나만
+            pose = {"pip_deg": cfg.motion.pip_min_deg} if part in SHELL_PARTS else {}
             pf = fn(cand.design, coarse, LOAD_CASES[0], **pose)
             r = pf.result
             if not np.isfinite(r.max_von_mises) or r.residual_reaction_ratio > 1e-6 or r.load_imbalance > 0.02:

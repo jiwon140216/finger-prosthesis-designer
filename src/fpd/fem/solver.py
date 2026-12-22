@@ -277,7 +277,7 @@ class LinearElasticModel:
         n = Kc.shape[0]
         if solver == "auto":
             coarse = 3 * self.mesh.p.shape[1]
-            solver = "direct" if n <= 25_000 else "pmg" if coarse <= 100_000 else "amg"
+            solver = "direct" if n <= 25_000 else "pmg" if coarse <= 60_000 else "amg"  # P1 직접법의 메모리 한도
         if solver == "direct":
             from scipy.sparse.linalg import spsolve
 

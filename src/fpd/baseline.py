@@ -130,7 +130,7 @@ def measure(
             put(f"{t}/안전계수 {it.part} · {it.mode}", it.safety_factor)
 
     if fem:
-        from .fem.parts import FEM_PARTS
+        from .fem.parts import FEM_PARTS, SHELL_PARTS
 
         h, h_hole = fem_mesh
         cfg_m = dataclasses.replace(
@@ -139,16 +139,18 @@ def measure(
         for part, (mesh_fn, fem_fn, _) in FEM_PARTS.items():
             say(f"FEM {part}: 메쉬 만드는 중...")
             mesh = mesh_fn(design, cfg_m)
+            pose = {"pip_deg": cfg.motion.pip_min_deg} if part in SHELL_PARTS else {}
+            name = f"{part} @PIP {pose['pip_deg']:g}°" if pose else part
             for lc in LOAD_CASES:
                 say(f"FEM {part}: {lc.name} 해석 중...")
-                pf = fem_fn(design, cfg_m, lc, mesh)
+                pf = fem_fn(design, cfg_m, lc, mesh, **pose)
                 r = pf.result
                 t = f"{FEM_PREFIX}{_tag(lc)}"
-                put(f"{t}/{part} 최대 von Mises [MPa]", r.max_von_mises)
-                put(f"{t}/{part} 99.5% von Mises [MPa]", r.percentile_von_mises(99.5))
-                put(f"{t}/{part} 안전계수", pf.safety_factor)
-                put(f"{t}/{part} 최대 변위 [mm]", r.max_displacement)
-                put(f"{t}/{part} 자유도 수", r.n_dofs)
+                put(f"{t}/{name} 최대 von Mises [MPa]", r.max_von_mises)
+                put(f"{t}/{name} 99.5% von Mises [MPa]", r.percentile_von_mises(99.5))
+                put(f"{t}/{name} 안전계수", pf.safety_factor)
+                put(f"{t}/{name} 최대 변위 [mm]", r.max_displacement)
+                put(f"{t}/{name} 자유도 수", r.n_dofs)
     return v
 
 

@@ -245,7 +245,7 @@ def build_parser() -> argparse.ArgumentParser:
     pb.add_argument("config", nargs="?", help="입력 YAML (--ref 만 주면 기준 파일 안의 입력을 그대로 씀)")
     pb.add_argument("--save", metavar="JSON", help="지금 결과를 기준 파일로 저장 (--ref 와 같이 주면 비교 후 갱신)")
     pb.add_argument("--ref", metavar="JSON", help="기준 파일과 비교 (바뀐 항목이 있으면 종료 코드 1)")
-    pb.add_argument("--fem", action="store_true", help="FEM 최대 응력도 기록 (거친 메쉬, 1~2분)")
+    pb.add_argument("--fem", action="store_true", help="FEM 최대 응력도 기록 (거친 메쉬, 3분 안팎)")
     pb.add_argument("--quick", action="store_true", help="설계안을 새로 만들 때 빠른 최적화 사용")
     pb.add_argument("--redesign", action="store_true", help="기준의 설계안 대신 최적화부터 다시 돌려 비교")
     pb.add_argument("--report", metavar="MD", help="비교표를 마크다운 파일로 저장")

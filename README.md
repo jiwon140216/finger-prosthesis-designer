@@ -13,7 +13,7 @@ The current scope is **type A**: amputation between fingertip and middle phalanx
 | Kinematics | Freudenstein closed-form four-bar position and velocity, transmission angle, fingertip trajectory, self-interference and protrusion checks |
 | Optimization | Differential evolution → Nelder–Mead over 4 linkage families: top 3 designs plus a Monte Carlo sensitivity study of manufacturing tolerances |
 | Statics | Free-body diagram of the fingertip load → coupler and pin forces, required user PIP torque, analytic strength checks (bearing, tear-out, pin shear, Euler buckling, root bending) for PLA, PA12 and SUS304, cross-checked by the principle of virtual work |
-| FEM (in-app) | Gmsh tetrahedral mesh → scikit-fem quadratic linear elasticity with cosine pin-bearing loads, free-body loading (inertia relief + 3-2-1 constraints) and AMG-CG; stress contours in the GUI and `.vtu` export for ParaView |
+| FEM (in-app) | Gmsh tetrahedral mesh → scikit-fem quadratic linear elasticity with cosine pin-bearing loads, free-body loading (inertia relief + 3-2-1 constraints) and multigrid-preconditioned CG; coupler, distal segment, proximal ring and middle socket; stress contours in the GUI and `.vtu` export for ParaView |
 | 3D model | CadQuery parametric parts (proximal ring, middle socket, distal segment, coupler, pins), three-layer side-plate layout, per-pose assembly, boolean interference check, STL/STEP export |
 | Desktop app | PySide6 + VTK: measurements → design → interactive 3D with a PIP slider → FEM stress colours → save the report, STL, STEP and FEM results |
 | Windows build | PyInstaller one-folder and one-file builds, built and self-tested by GitHub Actions and published to the `windows-build` release |
@@ -26,7 +26,7 @@ Before the main window uses VTK, a child process probes the 3D path; on machines
 
 - The 3D parts are for **trial prints, not for wearing**: finger sizes are defaults, pin fits are assumed values (print `fit_coupon` first), press-fit holding force is untested, and supports are not included.
 - With the example dimensions, no parts overlap over PIP 0–100° (checked every 2.5°).
-- FEM uses a linear isotropic material and does not model FDM layer-to-layer strength; the proximal ring and middle socket are checked analytically only.
+- FEM uses a linear isotropic material and does not model FDM layer-to-layer strength; the **proximal ring and middle socket do not reach the target safety factor of 2** with the default or reinforced dimensions, and the computed pressure on the residual finger is several MPa ([details](docs/statics_fem.md)).
 - ANSYS cross-validation is still to do, and type B (MCP-driven) is planned.
 - Gmsh is **GPL**, so redistributing the executable has to follow GPL terms; Mesa is MIT.
 
@@ -60,7 +60,7 @@ More detail, in Korean, follows below: source setup and troubleshooting, command
 | 2~3. 설계안 생성·운동학 (프로이덴슈타인) | ✅ A형 |
 | 5. 반복 최적화 (SciPy) | ✅ A형, 상위 3안 + 제작 공차 민감도 |
 | 4. 정역학 (커플러·핀 힘, PIP 토크, 가상일 검산) + 부품 강도 해석식 | ✅ A형 ([정역학·FEM 문서](docs/statics_fem.md)) |
-| 6. FEM (Gmsh + scikit-fem, 프로그램 안) | ✅ 커플러·끝마디, 응력 색 보기, .vtu 저장 |
+| 6. FEM (Gmsh + scikit-fem, 프로그램 안) | ✅ 커플러·끝마디·근위 링·중간 소켓 (링·소켓은 안전계수 부족), 응력 색 보기, .vtu 저장 |
 | 7. 3D 모델·STL·STEP (CadQuery) + 부품 간섭 검사 | ✅ 시험 출력용 (끼워맞춤 값은 가정, `fit_coupon` 으로 먼저 맞출 것) |
 | 창 프로그램 (PySide6 + VTK 3D 화면) | ✅ |
 | Windows 실행파일 (PyInstaller, 설치 없이 실행) | ✅ GitHub 자동 빌드 → 릴리스 `windows-build` |
@@ -82,7 +82,7 @@ More detail, in Korean, follows below: source setup and troubleshooting, command
 그것도 안 되면 정지 그림(matplotlib). Mesa 는 MIT 라이선스 (`_internal/PySide6/MESA_LICENSE.txt`).
 결과는 아래 상태 표시줄과 '기록' 탭에 나옵니다 (`--no-3d` 로 3D 를 강제로 끌 수 있음).
 문제가 생기면 `%LOCALAPPDATA%\FingerProsthesisDesigner\last_run.log` 를 보내 주세요.
-자체 시험: `fpd.exe selftest --out 시험결과` (설계→강도→3D→FEM 을 작게 한 번 돌림, 1분 안팎).
+자체 시험: `fpd.exe selftest --out 시험결과` (설계→강도→3D→FEM 을 작게 한 번 돌림, 2~3분).
 
 ## 소스로 실행 (개발·확인용, Windows) — 권장
 
@@ -153,7 +153,7 @@ git pull
 ### 변경 전후 비교 (기준값)
 
 같은 치수·하중으로 코드를 바꾸기 전과 후의 숫자를 비교합니다. 저장소에 기준 파일(`tests\golden\example_a_type.json`)이
-있으니 보통은 `git pull` 뒤에 비교만 하면 됩니다. 기준 파일의 링크 치수·하중 그대로 다시 계산해 바뀐 항목만 출력하고 비교표를 저장합니다 (FEM 포함 1~2분):
+있으니 보통은 `git pull` 뒤에 비교만 하면 됩니다. 기준 파일의 링크 치수·하중 그대로 다시 계산해 바뀐 항목만 출력하고 비교표를 저장합니다 (FEM 포함 3분 안팎):
 
 ```bat
 .venv\Scripts\python -m fpd baseline --ref tests\golden\example_a_type.json --report 비교.md
@@ -166,7 +166,7 @@ git pull
 .venv\Scripts\python -m fpd baseline --ref before.json --report 비교.md
 ```
 
-- 기준 파일 = 입력 치수·코드 안 하중·재료·설계안(링크 치수) + 핵심 숫자 87개
+- 기준 파일 = 입력 치수·코드 안 하중·재료·설계안(링크 치수) + 핵심 숫자 107개
   (링크 치수, DIP 오차·전달각, 커플러·핀 힘, PIP 토크, 강도식 안전계수 전부, FEM 최대 응력·안전계수).
 - 허용 차이: 계산 0.01 %, FEM 2 % (메쉬가 OS 마다 조금 다를 수 있음). 넘으면 '변화' 로 표시, 종료 코드 1.
 - 입력이 기준과 다르면 맨 위에 `[주의] 입력이 기준과 다름` 으로 알려 줍니다.
