@@ -64,8 +64,8 @@ def run_cad(cfg: ATypeConfig, cand: Candidate, progress=None, check_interference
     pips = list(np.linspace(cfg.motion.pip_min_deg, cfg.motion.pip_max_deg, 6))
     hits = []
     if check_interference:
-        say("부품 간섭 검사 중 (자세 6개)...")
-        hits = interference_check(model, pips)
+        say("부품·핀 간섭 검사 중 (자세 6개)...")
+        hits = interference_check(model, pips, include_pins=True)
     return CadSummary(model, model.volumes_mm3(), model.layout.total_width, hits, [float(p) for p in pips])
 
 
@@ -118,6 +118,8 @@ def save_bundle(bundle: DesignBundle, out: Path, progress=None) -> dict[str, Pat
         say("STL/STEP 저장 중...")
         cad_dir = out / "cad"
         for p in export_parts(bundle.cad.model, cad_dir, "stl"):
+            files[p.name] = p
+        for p in export_parts(bundle.cad.model, cad_dir, "step"):
             files[p.name] = p
         files["assembly.step"] = export_assembly_step(bundle.cad.model, cad_dir / "assembly.step")
     if bundle.fem:

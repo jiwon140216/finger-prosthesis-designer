@@ -176,6 +176,8 @@ def strength_markdown(bundle) -> list[str]:
     add("")
 
     if bundle.cad is not None:
+        from .cad.type_a import pin_list
+
         cad = bundle.cad
         add("## 3D 모델")
         add("")
@@ -188,8 +190,14 @@ def strength_markdown(bundle) -> list[str]:
             for h in cad.interference:
                 add(f"  - PIP {h.pip_deg:.0f}°: {h.pair[0]} ↔ {h.pair[1]} {h.volume_mm3:.1f} mm³")
         else:
-            add(f"- 부품 겹침 없음 (PIP {', '.join(f'{p:.0f}' for p in cad.checked_pips)}° 에서 검사)")
-        add("- 파일: cad/*.stl (부품별, 자기 좌표계), cad/assembly.step (최소 굽힘 자세 조립)")
+            add(f"- 부품·핀 겹침 없음 (PIP {', '.join(f'{p:.0f}' for p in cad.checked_pips)}° 에서 검사)")
+        add("- 파일: cad/*.stl, *.step (부품별, 자기 좌표계), cad/assembly.step (최소 굽힘 자세 조립)")
+        add("- 끼워맞춤 값은 **가정**입니다. `fit_coupon.stl` 을 먼저 출력해 핀이 박히는 구멍과 도는 구멍을 고르고 parts.pin_* 값을 바꾸세요.")
+        add("")
+        add("| 핀 | 종류 | 지름 [mm] | 길이 [mm] | 개수 | 박는 곳 | 도는 곳 |")
+        add("|---|---|---|---|---|---|---|")
+        for s in pin_list(bundle.cfg, cad.model.layout):
+            add(f"| {s.name} | {s.kind} | {s.diameter_mm:g} | {s.length_mm:.1f} | {s.count} | {s.press_into} | {s.turns_in} |")
         add("")
 
     if bundle.fem:

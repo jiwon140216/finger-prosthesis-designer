@@ -201,7 +201,7 @@ class PartSettings:
     3층 = 커플러. 그래서 손가락 폭 + 2 x (옆판 2장 + 커플러 + 틈) 만큼 넓어진다.
     """
 
-    pin_diameter_mm: float = 3.0  # 핀(스테인리스) 지름. 구멍도 같은 값으로 모델링 (2 mm 는 FEM 에서 끝마디 귀 강도 부족)
+    pin_diameter_mm: float = 3.0  # 핀(스테인리스) 지름. 구멍 지름은 아래 헐거움·압입 값으로 정함 (2 mm 는 FEM 에서 끝마디 귀 강도 부족)
     link_width_mm: float = 7.0  # 커플러 폭 (양끝 반원 지름과 같음)
     link_thickness_mm: float = 2.0  # 커플러 두께 (측면 방향)
     plate_thickness_mm: float = 2.0  # 옆판·귀 두께
@@ -210,21 +210,46 @@ class PartSettings:
     shell_wall_mm: float = 1.6  # 링·소켓 벽 두께
     layer_gap_mm: float = 0.3  # 옆판 층 사이 틈 (마찰·출력 공차)
     link_sides: int = 2  # 커플러 개수 (양쪽 = 2, 한쪽 = 1)
+    # --- 핀 끼워맞춤·고정 (아래 값은 모두 가정. 끼워맞춤 시편 fit_coupon.stl 을 출력해 자기 프린터 값으로 바꿀 것) ---
+    pin_running_clearance_mm: float = 0.2  # 도는 구멍 지름 = 핀 지름 + 이 값
+    pin_press_interference_mm: float = 0.05  # 압입 구멍 지름 = 핀 지름 − 이 값 (구멍이 작게 나오는 프린터면 음수 가능)
+    pin_head_margin_mm: float = 1.0  # 머리 핀(A·B)의 머리 반지름 − 핀 반지름
+    pin_head_height_mm: float = 1.0  # 머리 핀(A·B)의 머리 두께
+    pin_floor_mm: float = 0.8  # PIP 핀(O2) 구멍의 손가락 쪽 바닥 두께 (핀이 손가락 쪽으로 못 나오게)
+    ring_relief_clearance_mm: float = 0.5  # 최대 굽힘에서 근위 링 앞 모따기와 소켓 사이 틈
 
     @property
     def boss_radius_mm(self) -> float:
         return self.pin_diameter_mm / 2.0 + self.edge_margin_mm
 
+    @property
+    def running_hole_mm(self) -> float:
+        """핀이 도는 구멍의 지름."""
+        return self.pin_diameter_mm + self.pin_running_clearance_mm
+
+    @property
+    def press_hole_mm(self) -> float:
+        """핀을 눌러 박는 구멍의 지름."""
+        return self.pin_diameter_mm - self.pin_press_interference_mm
+
     def validate(self) -> None:
         for f in fields(self):
             v = getattr(self, f.name)
+            if f.name == "pin_press_interference_mm":
+                if not -0.5 <= v <= 0.3:
+                    raise ConfigError(f"parts.pin_press_interference_mm 는 -0.5~0.3 이어야 합니다 (현재 {v})")
+                continue
             if f.name == "link_sides":
                 if v not in (1, 2):
                     raise ConfigError("parts.link_sides 는 1 또는 2 여야 합니다")
             elif v <= 0:
                 raise ConfigError(f"parts.{f.name} 는 양수여야 합니다 (현재 {v})")
-        if self.link_width_mm <= self.pin_diameter_mm + 1.0:
-            raise ConfigError("parts.link_width_mm 는 핀 지름 + 1 mm 보다 커야 합니다 (구멍 양옆 살 0.5 mm 이상)")
+        if self.link_width_mm <= self.running_hole_mm + 1.0:
+            raise ConfigError("parts.link_width_mm 는 핀 구멍 지름 + 1 mm 보다 커야 합니다 (구멍 양옆 살 0.5 mm 이상)")
+        if self.press_hole_mm >= self.running_hole_mm:
+            raise ConfigError("parts: 압입 구멍이 도는 구멍보다 작아야 합니다 (pin_press_interference_mm, pin_running_clearance_mm)")
+        if self.plate_thickness_mm - self.pin_floor_mm < 0.8 - 1e-9:
+            raise ConfigError("parts.plate_thickness_mm 는 pin_floor_mm + 0.8 mm 이상이어야 합니다 (PIP 핀이 박히는 깊이)")
 
 
 # ---------------------------------------------------------------------------

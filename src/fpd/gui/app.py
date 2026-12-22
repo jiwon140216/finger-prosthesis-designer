@@ -53,9 +53,9 @@ APP_TITLE = "맞춤형 손가락 의수 설계 (A형)"
 
 # 부품 치수 프리셋. 기본 설계(기본 치수)에서 FEM 으로 확인한 값 (docs/statics_fem.md 의 비교표).
 PART_PRESETS = (
-    ("기능형 표준 — FDM PLA 20 N, 전체 폭 34 mm",
+    ("기능형 표준 — FDM PLA 20 N, 전체 폭 37 mm",
      dict(pin_diameter_mm=3.0, link_width_mm=7.0, link_thickness_mm=2.0, plate_thickness_mm=2.0, edge_margin_mm=3.0)),
-    ("작업형 보강 — SLS PA12 50 N, 전체 폭 40 mm",
+    ("작업형 보강 — SLS PA12 50 N, 전체 폭 43 mm",
      dict(pin_diameter_mm=3.0, link_width_mm=8.0, link_thickness_mm=3.0, plate_thickness_mm=3.0, edge_margin_mm=3.0)),
 )
 

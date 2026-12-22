@@ -22,8 +22,13 @@ class Layout:
     z2: float
     z2o: float
     z3: float
-    z3o: float  # 전체 반폭
+    z3o: float  # 커플러 바깥 면
+    z_head: float  # A·B 핀 머리 안쪽 면
+    z_max: float  # 핀 머리까지 포함한 전체 반폭
     r_pin: float
+    r_run: float  # 핀이 도는 구멍
+    r_press: float  # 핀을 박는 구멍
+    r_head: float
     r_boss: float
     ring_x: tuple[float, float]
     ring_inner: tuple[float, float]  # (반높이 a, 반폭 b)
@@ -39,7 +44,7 @@ class Layout:
 
     @property
     def total_width(self) -> float:
-        return 2.0 * self.z3o
+        return 2.0 * self.z_max
 
     def socket_plate_root_depth(self) -> float:
         """1층 옆판이 소켓 몸통에서 떨어져 나가는 곳(소켓 끝)의 판 높이 [mm]."""
@@ -78,6 +83,11 @@ def layout(design: ATypeDesign, cfg: ATypeConfig) -> Layout:
         z2o=z2o,
         z3=z3,
         z3o=z3o,
+        z_head=z3o + g,
+        z_max=z3o + g + p.pin_head_height_mm,
+        r_run=p.running_hole_mm / 2,
+        r_press=p.press_hole_mm / 2,
+        r_head=p.pin_diameter_mm / 2 + p.pin_head_margin_mm,
         r_pin=p.pin_diameter_mm / 2,
         r_boss=p.boss_radius_mm,
         ring_x=(x_r0, x_r1),

@@ -103,7 +103,7 @@ def run_selftest(out: Path, render: bool = False) -> int:
         model = build_model(cand.design, cfg)
         if not all(model.check_valid().values()):
             raise RuntimeError(f"유효하지 않은 솔리드: {model.check_valid()}")
-        hits = interference_check(model, [cfg.motion.pip_min_deg, 0.5 * (cfg.motion.pip_min_deg + cfg.motion.pip_max_deg)])
+        hits = interference_check(model, [cfg.motion.pip_min_deg, cfg.motion.pip_max_deg])
         files = export_parts(model, out / "cad", "stl")
         export_assembly_step(model, out / "cad" / "assembly.step")
         state["model"] = model

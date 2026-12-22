@@ -125,7 +125,7 @@ def mesh_coupler(design: ATypeDesign, cfg: ATypeConfig) -> TetMesh:
     from ..cad.type_a import coupler_link
 
     a = cfg.analysis
-    r = cfg.parts.pin_diameter_mm / 2
+    r = cfg.parts.running_hole_mm / 2
     ref = tuple(Refinement(c, r + 1.5, a.fem_hole_mesh_size_mm) for c in ((0.0, 0.0), (design.coupler_length, 0.0)))
     return mesh_occ_shape(coupler_link(design, cfg), min(a.fem_mesh_size_mm, cfg.parts.link_thickness_mm / 2), ref)
 
@@ -151,7 +151,7 @@ def coupler_fem(design: ATypeDesign, cfg: ATypeConfig, load_case: LoadCase, mesh
     compression = lf.coupler_force_n[i] > 0
     mat = load_case.material
     model = LinearElasticModel(mesh, mat.youngs_modulus_mpa, mat.poisson)
-    r = cfg.parts.pin_diameter_mm / 2
+    r = cfg.parts.running_hole_mm / 2
     hole_a = hole_facets(model, (0.0, 0.0), r)
     hole_b = hole_facets(model, (design.coupler_length, 0.0), r)
     F = np.array([-P if compression else P, 0.0, 0.0])
@@ -170,7 +170,6 @@ def distal_fem(design: ATypeDesign, cfg: ATypeConfig, load_case: LoadCase, mesh:
     mat = load_case.material
     model = LinearElasticModel(mesh, mat.youngs_modulus_mpa, mat.poisson)
     L = layout(design, cfg)
-    r = L.r_pin
     dip = np.radians(float(lf.dip_deg[i]))
     to_D = lambda v: rotate(np.asarray(v, dtype=float), dip)  # M → D 벡터 (R(+φ))
     f_cu = to_D(lf.coupler_force_n[i] * lf.coupler_dir_M[i])
@@ -183,13 +182,13 @@ def distal_fem(design: ATypeDesign, cfg: ATypeConfig, load_case: LoadCase, mesh:
     b_share = {+1: 1.0, -1: 0.0} if n_sides == 1 else {+1: 0.5, -1: 0.5}
     loads: list[SurfaceLoad] = []
     named: dict[str, np.ndarray] = {}
-    o4_holes = {s: hole_facets(model, (0.0, 0.0), r, *side_z[s]) for s in (+1, -1)}
+    o4_holes = {s: hole_facets(model, (0.0, 0.0), L.r_run, *side_z[s]) for s in (+1, -1)}
     b_force = {}
     for s in (+1, -1):
         b_force[s] = np.array([*(f_cu * b_share[s]), 0.0])
         if b_share[s] == 0.0:
             continue
-        fb = hole_facets(model, design.rocker_pin, r, *side_z[s])
+        fb = hole_facets(model, design.rocker_pin, L.r_press, *side_z[s])
         loads.append(SurfaceLoad(fb, b_force[s], "bearing", tuple(design.rocker_pin), f"B 핀 {'+' if s > 0 else '−'}z"))
         named[loads[-1].name] = b_force[s]
     # 손끝 바닥(손바닥 쪽) 패드: 끝 5 mm, 법선이 손바닥 쪽
@@ -447,10 +446,10 @@ def _shell_poses(design: ATypeDesign, cfg: ATypeConfig, load_case: LoadCase, pip
     return [(lf, int(j)) for j in sorted({i, ok[0], ok[len(ok) // 2], ok[-1]})]
 
 
-def _shell_part_fem(part, who, mesh, cfg, load_case, cases, zr, r, cavity) -> PartFEM:
+def _shell_part_fem(part, who, mesh, cfg, load_case, cases, zr, cavity) -> PartFEM:
     """핀 하중 + 손가락 접촉으로 평형인 껍데기 부품을 풀고 가장 불리한 자세의 결과를 준다.
 
-    cases: 자세마다 (PIP 각, [(핀 이름, 중심, {±1: 힘})], 설명), zr: 옆판 z 구간."""
+    cases: 자세마다 (PIP 각, [(핀 이름, 중심, 구멍 반지름, {±1: 힘})], 설명), zr: 옆판 z 구간."""
     mat = load_case.material
     model = LinearElasticModel(mesh, mat.youngs_modulus_mpa, mat.poisson)
     facets = _cavity_facets(model, *cavity)
@@ -459,8 +458,8 @@ def _shell_part_fem(part, who, mesh, cfg, load_case, cases, zr, r, cavity) -> Pa
     results = []
     for pip_deg, pins, note in cases:
         loads = [
-            SurfaceLoad(hole_facets(model, center, r, *side_z[s]), force[s], "bearing", tuple(center), f"{name} {'+' if s > 0 else '−'}z")
-            for name, center, force in pins
+            SurfaceLoad(hole_facets(model, center, r_hole, *side_z[s]), force[s], "bearing", tuple(center), f"{name} {'+' if s > 0 else '−'}z")
+            for name, center, r_hole, force in pins
             for s in (+1, -1)
             if np.linalg.norm(force[s]) > 0.0
         ]
@@ -505,12 +504,12 @@ def ring_fem(
         pip = np.radians(float(lf.pip_deg[i]))
         sides = _side_forces(cfg, rotate(f_cu, -pip), rotate(f_rest, -pip))  # M → P
         pins = (
-            ("A 핀", design.crank_pin, {s: -v[0] for s, v in sides.items()}),
-            ("O2 핀", (0.0, 0.0), {s: v[1] for s, v in sides.items()}),
+            ("A 핀", design.crank_pin, L.r_press, {s: -v[0] for s, v in sides.items()}),
+            ("O2 핀", (0.0, 0.0), L.r_run, {s: v[1] for s, v in sides.items()}),
         )
         cases.append((float(lf.pip_deg[i]), pins, _pose_note(lf, i, contact, N, f_cu + f_rest)))
     cavity = (*L.ring_x, L.ring_inner, L.ring_inner)
-    return _shell_part_fem("근위 링", "근위 손가락", mesh, cfg, load_case, cases, (L.z2, L.z2o), L.r_pin, cavity)
+    return _shell_part_fem("근위 링", "근위 손가락", mesh, cfg, load_case, cases, (L.z2, L.z2o), cavity)
 
 
 def socket_fem(
@@ -525,11 +524,11 @@ def socket_fem(
         f_cu, f_rest = lf.coupler_force_n[i] * lf.coupler_dir_M[i], lf.tip_force_M[i] + np.array([0.0, N])
         on_o4, on_o2 = _side_forces(cfg, f_cu, lf.tip_force_M[i]), _side_forces(cfg, f_cu, f_rest)
         pins = (
-            ("O4 핀", tuple(design.dip_pivot), {s: v[1] for s, v in on_o4.items()}),
-            ("O2 핀", (0.0, 0.0), {s: -v[1] for s, v in on_o2.items()}),
+            ("O4 핀", tuple(design.dip_pivot), L.r_press, {s: v[1] for s, v in on_o4.items()}),
+            ("O2 핀", (0.0, 0.0), L.r_press, {s: -v[1] for s, v in on_o2.items()}),
         )
         cases.append((float(lf.pip_deg[i]), pins, _pose_note(lf, i, contact, N, f_cu + f_rest)))
-    return _shell_part_fem("중간 소켓", "잔존부", mesh, cfg, load_case, cases, (L.z1, L.z1o), L.r_pin, _stump_cavity(cfg))
+    return _shell_part_fem("중간 소켓", "잔존부", mesh, cfg, load_case, cases, (L.z1, L.z1o), _stump_cavity(cfg))
 
 
 # 부품 이름 → (메쉬, 해석, 저장 파일 이름). 명령줄·창·기준값·자체 시험이 같이 쓴다.

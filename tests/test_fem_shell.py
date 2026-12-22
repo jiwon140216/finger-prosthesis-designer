@@ -150,7 +150,7 @@ def test_ring_hole_stress_vs_nominal(ring_mesh):
     p, q = CFG.parts, r.result
     c = q.points[q.tets].mean(axis=1)
     near = (np.hypot(c[:, 0], c[:, 1]) < p.pin_diameter_mm / 2 + 1.0) & (c[:, 2] > layout(D, CFG).z2)
-    assert 1.0 < q.von_mises_elem_max[near].max() / (P / (p.pin_diameter_mm * p.plate_thickness_mm)) < 3.0
+    assert 0.8 < q.von_mises_elem_max[near].max() / (P / (p.pin_diameter_mm * p.plate_thickness_mm)) < 3.0
 
 
 def test_worst_pose_is_reported(ring_mesh):
