@@ -25,6 +25,7 @@ Before the main window uses VTK, a child process probes the 3D path; on machines
 ## Status and limitations
 
 - The 3D parts are a **concept model**: print tolerances, supports and pin retention are not included.
+- With the example dimensions, the proximal ring and middle socket overlap by 8.6 mm³ at PIP 100° (end of travel); no overlap was found at the other checked poses (0–80°).
 - FEM uses a linear isotropic material and does not model FDM layer-to-layer strength; the proximal ring and middle socket are checked analytically only.
 - ANSYS cross-validation is still to do, and type B (MCP-driven) is planned.
 - Gmsh is **GPL**, so redistributing the executable has to follow GPL terms; Mesa is MIT.
@@ -60,7 +61,7 @@ More detail, in Korean, follows below: source setup and troubleshooting, command
 | 5. 반복 최적화 (SciPy) | ✅ A형, 상위 3안 + 제작 공차 민감도 |
 | 4. 정역학 (커플러·핀 힘, PIP 토크, 가상일 검산) + 부품 강도 해석식 | ✅ A형 ([정역학·FEM 문서](docs/statics_fem.md)) |
 | 6. FEM (Gmsh + scikit-fem, 프로그램 안) | ✅ 커플러·끝마디, 응력 색 보기, .vtu 저장 |
-| 7. 3D 모델·STL·STEP (CadQuery) + 부품 간섭 검사 | ✅ 개념 모델 (바로 출력용 아님) |
+| 7. 3D 모델·STL·STEP (CadQuery) + 부품 간섭 검사 | ✅ 개념 모델 (바로 출력용 아님). 예제 치수에서 PIP 100° 때 근위 링↔중간 소켓 8.6 mm³ 겹침 ([설명](docs/statics_fem.md)) |
 | 창 프로그램 (PySide6 + VTK 3D 화면) | ✅ |
 | Windows 실행파일 (PyInstaller, 설치 없이 실행) | ✅ GitHub 자동 빌드 → 릴리스 `windows-build` |
 | ANSYS 교차검증 | ⏳ 나중에 |
@@ -250,6 +251,6 @@ set FPD_ONEFILE=1
 .venv\Scripts\python -m PyInstaller packaging\fpd.spec
 ```
 
-macOS 빌드는 하지 않습니다. 용량이 큽니다 (압축 전 약 1.5~2 GB: OpenCascade·VTK·Qt·Gmsh 포함).
+용량이 큽니다 (압축 전 약 1.5~2 GB: OpenCascade·VTK·Qt·Gmsh 포함).
 라이선스 주의: Gmsh 는 GPL 이라 실행파일을 외부에 배포할 때 GPL 조건을 따라야 합니다 (팀 내부·과제 제출용은 문제 없음).
-그 대비로 지금부터 경로는 `pathlib`, 설정 템플릿은 코드에 내장, matplotlib 은 그릴 때만 불러오고, 한글·공백 경로를 테스트합니다.
+macOS 빌드는 하지 않습니다. 나중을 대비해 경로는 `pathlib`, 설정 템플릿은 코드에 내장, matplotlib 은 그릴 때만 불러오고, 한글·공백 경로를 테스트합니다.
