@@ -105,7 +105,7 @@ def mesh_coupler(design: ATypeDesign, cfg: ATypeConfig) -> TetMesh:
     from ..cad.type_a import coupler_link
 
     a = cfg.analysis
-    r = cfg.parts.pin_diameter_mm / 2
+    r = cfg.parts.running_hole_mm / 2
     ref = tuple(Refinement(c, r + 1.5, a.fem_hole_mesh_size_mm) for c in ((0.0, 0.0), (design.coupler_length, 0.0)))
     return mesh_occ_shape(coupler_link(design, cfg), min(a.fem_mesh_size_mm, cfg.parts.link_thickness_mm / 2), ref)
 
@@ -131,7 +131,7 @@ def coupler_fem(design: ATypeDesign, cfg: ATypeConfig, load_case: LoadCase, mesh
     compression = lf.coupler_force_n[i] > 0
     mat = load_case.material
     model = LinearElasticModel(mesh, mat.youngs_modulus_mpa, mat.poisson)
-    r = cfg.parts.pin_diameter_mm / 2
+    r = cfg.parts.running_hole_mm / 2
     hole_a = hole_facets(model, (0.0, 0.0), r)
     hole_b = hole_facets(model, (design.coupler_length, 0.0), r)
     F = np.array([-P if compression else P, 0.0, 0.0])
@@ -150,7 +150,6 @@ def distal_fem(design: ATypeDesign, cfg: ATypeConfig, load_case: LoadCase, mesh:
     mat = load_case.material
     model = LinearElasticModel(mesh, mat.youngs_modulus_mpa, mat.poisson)
     L = layout(design, cfg)
-    r = L.r_pin
     dip = np.radians(float(lf.dip_deg[i]))
     to_D = lambda v: rotate(np.asarray(v, dtype=float), dip)  # M → D 벡터 (R(+φ))
     f_cu = to_D(lf.coupler_force_n[i] * lf.coupler_dir_M[i])
@@ -163,13 +162,13 @@ def distal_fem(design: ATypeDesign, cfg: ATypeConfig, load_case: LoadCase, mesh:
     b_share = {+1: 1.0, -1: 0.0} if n_sides == 1 else {+1: 0.5, -1: 0.5}
     loads: list[SurfaceLoad] = []
     named: dict[str, np.ndarray] = {}
-    o4_holes = {s: hole_facets(model, (0.0, 0.0), r, *side_z[s]) for s in (+1, -1)}
+    o4_holes = {s: hole_facets(model, (0.0, 0.0), L.r_run, *side_z[s]) for s in (+1, -1)}
     b_force = {}
     for s in (+1, -1):
         b_force[s] = np.array([*(f_cu * b_share[s]), 0.0])
         if b_share[s] == 0.0:
             continue
-        fb = hole_facets(model, design.rocker_pin, r, *side_z[s])
+        fb = hole_facets(model, design.rocker_pin, L.r_press, *side_z[s])
         loads.append(SurfaceLoad(fb, b_force[s], "bearing", tuple(design.rocker_pin), f"B 핀 {'+' if s > 0 else '−'}z"))
         named[loads[-1].name] = b_force[s]
     # 손끝 바닥(손바닥 쪽) 패드: 끝 5 mm, 법선이 손바닥 쪽

@@ -68,17 +68,24 @@ optimizer:
   tolerance_samples: 300
   coupler_adjust_range_mm: 1.0         # 조립 후 커플러 길이 조절 가능 범위 ±
 
-parts:                     # 작업형 보강: FEM 에서 50 N 안전계수 2 이상 (커플러 2.9, 끝마디 2.3) 을 확인한 값
+parts:                     # 작업형 보강: FEM 에서 50 N 안전계수 2 이상 (커플러 3.1, 끝마디 2.4) 을 확인한 값
   pin_diameter_mm: 3.0     # 스테인리스 핀 지름
   link_width_mm: 8.0       # 커플러 폭
   link_thickness_mm: 3.0   # 커플러 두께
   plate_thickness_mm: 3.0  # 옆판·귀 두께
   edge_margin_mm: 3.0      # 핀 구멍 가장자리 → 보스 바깥
-  # 단점: 전체 폭이 40 mm 로 PIP 관절 폭(20 mm)의 2배. 옆 손가락과 부딪힐 수 있음
+  # 단점: 전체 폭이 43 mm 로 PIP 관절 폭(20 mm)의 2.1배. 옆 손가락과 부딪힐 수 있음
   fit_clearance_mm: 0.3    # 손가락 ↔ 링·소켓 틈
   shell_wall_mm: 1.6       # 링·소켓 벽 두께
   layer_gap_mm: 0.3        # 옆판 층 사이 틈
   link_sides: 2            # 커플러 개수 (양쪽 2 / 한쪽 1)
+  # 핀 끼워맞춤·고정 — 모두 가정값. fit_coupon.stl 을 먼저 출력해 자기 프린터에 맞는 값으로 바꿀 것
+  pin_running_clearance_mm: 0.2    # 도는 구멍 지름 − 핀 지름
+  pin_press_interference_mm: 0.05  # 핀 지름 − 압입 구멍 지름 (구멍이 작게 나오면 음수)
+  pin_head_margin_mm: 1.0          # A·B 핀 머리 반지름 − 핀 반지름
+  pin_head_height_mm: 1.0          # A·B 핀 머리 두께
+  pin_floor_mm: 0.8                # PIP 핀 구멍의 손가락 쪽 바닥 두께
+  ring_relief_clearance_mm: 0.5    # 최대 굽힘에서 링 앞 모따기 ↔ 소켓 틈
 
 analysis:
   required_safety_factor: 2.0   # 출력 부품 안전계수 목표

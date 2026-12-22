@@ -60,7 +60,7 @@ More detail, in Korean, follows below: source setup and troubleshooting, command
 | 5. 반복 최적화 (SciPy) | ✅ A형, 상위 3안 + 제작 공차 민감도 |
 | 4. 정역학 (커플러·핀 힘, PIP 토크, 가상일 검산) + 부품 강도 해석식 | ✅ A형 ([정역학·FEM 문서](docs/statics_fem.md)) |
 | 6. FEM (Gmsh + scikit-fem, 프로그램 안) | ✅ 커플러·끝마디, 응력 색 보기, .vtu 저장 |
-| 7. 3D 모델·STL·STEP (CadQuery) + 부품 간섭 검사 | ✅ 개념 모델 (바로 출력용 아님) |
+| 7. 3D 모델·STL·STEP (CadQuery) + 부품 간섭 검사 | ✅ 시험 출력용 (끼워맞춤 값은 가정, `fit_coupon` 으로 먼저 맞출 것) |
 | 창 프로그램 (PySide6 + VTK 3D 화면) | ✅ |
 | Windows 실행파일 (PyInstaller, 설치 없이 실행) | ✅ GitHub 자동 빌드 → 릴리스 `windows-build` |
 | ANSYS 교차검증 | ⏳ 나중에 |
@@ -196,7 +196,7 @@ git pull
 | `curves_designN.csv` | PIP 별 DIP·오차·전달각·손끝 좌표 (ANSYS/CAD 교차검증용, 엑셀에서 열림) |
 | `result.json` | 전체 결과 (다음 단계 프로그램 입력용) |
 | `strength.json` | 정역학·강도 해석식·FEM 요약 |
-| `cad/*.stl`, `cad/assembly.step` | 부품 STL, 조립 STEP (`--cad`) |
+| `cad/*.stl`, `cad/*.step`, `cad/assembly.step` | 부품·끼워맞춤 시편 STL·STEP, 조립 STEP (`--cad`) |
 | `fem/*.vtu` | FEM 결과 (ParaView 로 열림, ANSYS 비교용) (`--fem`) |
 
 ## 단위·부호
