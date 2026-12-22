@@ -75,7 +75,7 @@ def test_strength_items_hand_calc():
     by = {(i.part, i.mode): i for i in r.items}
     assert by[("커플러", "구멍 지압")].value == pytest.approx(P / (p.pin_diameter_mm * p.link_thickness_mm))
     assert by[("커플러", "구멍 순단면 인장")].value == pytest.approx(
-        P / ((p.link_width_mm - p.pin_diameter_mm) * p.link_thickness_mm)
+        P / ((p.link_width_mm - p.running_hole_mm) * p.link_thickness_mm)
     )
     assert by[("핀 A·B (스테인리스)", "전단")].value == pytest.approx(4 * P / (np.pi * p.pin_diameter_mm**2))
     # 좌굴: π² E I / L²,  I = w t³ / 12 (t < w 이므로 두께 방향이 약축)

@@ -45,6 +45,9 @@ def test_example_loads_and_matches_defaults():
         ({"optimizer": {"seed": -1}}, "seed"),
         ({"optimizer": {"top_k": 2.5}}, "정수"),
         (["finger"], "최상위"),
+        ({"parts": {"pin_press_interference_mm": 0.5}}, "pin_press_interference_mm"),
+        ({"parts": {"pin_running_clearance_mm": 0.1, "pin_press_interference_mm": -0.2}}, "압입 구멍"),
+        ({"parts": {"plate_thickness_mm": 1.2}}, "박히는 깊이"),
     ],
 )
 def test_invalid_inputs_are_rejected(raw, msg):

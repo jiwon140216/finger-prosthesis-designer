@@ -1,6 +1,6 @@
 """A형 의수의 파라메트릭 3D 모델 (CadQuery).
 
-목적: 크기·간섭 확인, 시제품 출력용 STL/STEP, 프로그램 안 FEM 형상. 실제 출력 전 CAD 로 다듬는 '개념 모델'이다.
+목적: 크기·간섭 확인, 시험 출력용 STL/STEP, 프로그램 안 FEM 형상. 끼워맞춤 값은 가정이라 시편(fit_coupon)으로 먼저 맞춘다.
 
 좌표 (운동학과 같음, 길이 mm): x = 손끝 방향, y = 손등, z = 손가락 옆(측면). 부품은 각자 자기 프레임에서 만든다.
     근위 링 + 옆판 ........ P 프레임 (원점 PIP 중심)
@@ -14,10 +14,15 @@
     그 바깥 + g ~ + tl   3층: 커플러 (A–B)
 O2·O4 핀은 2층 바깥면에서 끝나서 3층(커플러)과 부딪히지 않는다.
 
+핀 고정 = 압입 (E링은 O2·O4 핀 끝을 커플러 층으로 내밀어야 해서 폭이 더 늘고 핀에 홈 가공이 필요)
+    O2 (양쪽 1개씩)  소켓 옆판에 박고 링 옆판에서 돈다. 구멍의 손가락 쪽은 바닥(pin_floor)으로 막는다.
+    O4 (긴 핀 1개)   소켓 옆판 두 장에 박고 코 안쪽은 헐겁게, 끝마디 귀에서 돈다.
+    A, B (머리 핀)   링 옆판 / 끝마디 귀에 박고 커플러에서 돈다. 머리가 커플러 빠짐을 막는다.
+
 관절 간섭을 피하는 방법
     DIP: 중간부 코는 O4 중심 반지름 R_n 원통으로 끝나고, 끝마디는 반지름 R_n+g 오목면으로 시작한다.
          손바닥 쪽은 두 부품을 각각 β = (최대 DIP + 여유)/2 로 비스듬히 깎아(마이터) 최대 굽힘에서 맞닿게 한다.
-    PIP: 소켓 손바닥 쪽 테두리를 같은 방식으로 깎는다 (근위 링은 PIP 뒤쪽에 있어 남는 각을 소켓이 맡음).
+    PIP: 소켓 손바닥 쪽 테두리를 열고, 근위 링 앞쪽은 최대 굽힘 때의 소켓 윤곽 + 틈만큼 비스듬히 깎는다 (_ring_relief).
 """
 
 from __future__ import annotations
@@ -103,6 +108,43 @@ def _palmar_wedge(origin, beta_deg: float, part: str, R: float = 200.0, zh: floa
     return _plate([tuple(map(float, q)) for q in poly], -zh, zh)
 
 
+def _hole(center, r: float, z0: float, z1: float):
+    """양쪽(±z) 에 같은 구멍을 뚫을 원기둥 두 개. |z| = z0 ~ z1."""
+    return _zcyl(center, r, z0, z1).fuse(_zcyl(center, r, -z1, -z0))
+
+
+def _palm_trim_x(cfg: ATypeConfig, L: Layout) -> float:
+    """소켓 손바닥 쪽을 연 끝 (M 프레임 x)."""
+    return L.socket_start + 0.4 * cfg.finger.stump_length
+
+
+def _socket_plate_poly(design: ATypeDesign, L: Layout):
+    h = L.plate_half_height
+    circles = [((0.0, 0.0), L.r_boss), (tuple(map(float, design.dip_pivot)), L.r_boss)]
+    return _hull_points(circles, rects=[(L.socket_start, L.socket_end, -h, h)])
+
+
+def _ring_relief(design: ATypeDesign, cfg: ATypeConfig, L: Layout) -> list:
+    """근위 링에서 빼낼 영역의 옆모습 다각형 (P 프레임): 최대 굽힘 자세의 소켓 몸통·옆판 윤곽을 틈만큼 키우고 +x 로 연장.
+
+    링에 닿는 소켓 손바닥 쪽 점들은 굽힐수록 −x 로만 다가오므로 최대 굽힘 자세가 가장 불리하다.
+    """
+    (a0, _), (a1, _) = L.socket_outer
+    s0, se, xt = L.socket_start, L.socket_end, _palm_trim_x(cfg, L)
+    o4x = max(float(design.dip_pivot[0]), se)
+    a_t = a0 + (a1 - a0) * (xt - s0) / (se - s0)
+    body = [(xt, 0.0), (xt, -a_t), (se, -a1), (o4x, -L.nose_radius), (o4x, 0.0)]
+    c = cfg.parts.ring_relief_clearance_mm
+    t = np.radians(cfg.motion.pip_max_deg)
+    out = []
+    for poly in (body, _socket_plate_poly(design, L)):
+        q = np.asarray(poly, dtype=float)
+        q = np.column_stack([q[:, 0] * np.cos(t) + q[:, 1] * np.sin(t), -q[:, 0] * np.sin(t) + q[:, 1] * np.cos(t)])
+        q = np.vstack([q, q + [50.0, 0.0]])
+        out.append(_hull_points([(tuple(p), c) for p in q], n=24))
+    return out
+
+
 # ---------------------------------------------------------------------------
 # 부품
 # ---------------------------------------------------------------------------
@@ -121,8 +163,10 @@ def proximal_ring(design: ATypeDesign, cfg: ATypeConfig, L: Layout | None = None
     body = body.cut(_loft([(x0 - 1, ai, bi), (x1 + 1, ai, bi)]))  # 손가락 자리
     # 2층 옆판 안쪽(1층 자리)은 비운다: 소켓 옆판이 PIP 힌지 둘레로 들어온다
     body = body.cut(_box(x1, 50, -50, 50, -L.z2 + 1e-3, L.z2 - 1e-3))
-    for c in ((0.0, 0.0), design.crank_pin):
-        body = body.cut(_zcyl(c, L.r_pin, -L.z3o - 1, L.z3o + 1))
+    for poly in _ring_relief(design, cfg, L):  # 최대 굽힘에서 소켓 손바닥 쪽이 들어오는 자리
+        body = body.cut(_plate(poly, -L.z2 + 1e-3, L.z2 - 1e-3))
+    for c, r in (((0.0, 0.0), L.r_run), (design.crank_pin, L.r_press)):  # 옆판만 뚫는다 (손가락 쪽은 막힘)
+        body = body.cut(_hole(c, r, L.z2, L.z2o + 1))
     return body.clean()
 
 
@@ -144,8 +188,7 @@ def middle_socket(design: ATypeDesign, cfg: ATypeConfig, L: Layout | None = None
         body = body.fuse(_loft([(se - 0.5, *out1), (o4[0], Rn, min(out1[1], zb))]))
     # 1층 옆판 + 소켓 옆면과 옆판을 잇는 살
     h_s = L.plate_half_height
-    poly = _hull_points([((0.0, 0.0), L.r_boss), (o4, L.r_boss)], rects=[(s0, se, -h_s, h_s)])
-    body = body.fuse(_both_sides(poly, L.z1, L.z1o))
+    body = body.fuse(_both_sides(_socket_plate_poly(design, L), L.z1, L.z1o))
     body = body.fuse(_box(s0, se, -h_s, h_s, -L.z1o, L.z1o))
     web_x1 = o4[0] - Rn - L.joint_gap
     if web_x1 > se:
@@ -153,12 +196,13 @@ def middle_socket(design: ATypeDesign, cfg: ATypeConfig, L: Layout | None = None
     body = body.cut(_loft([(-1.0, *cav0), (0.0, *cav0), (f.stump_length + fit, *cav1)]))  # 잔존부 자리
     body = body.cut(_box(-50, s0, -50, 50, -L.z1 + 1e-3, L.z1 - 1e-3))  # PIP 관절 자리
     # 손바닥 쪽 정리: PIP 쪽은 소켓 테두리를 x < palm_trim 까지 열고, DIP 쪽은 마이터
-    body = body.cut(_box(-50, L.socket_start + 0.4 * f.stump_length, -50, 0.0, -L.z1 + 1e-3, L.z1 - 1e-3))
+    body = body.cut(_box(-50, _palm_trim_x(cfg, L), -50, 0.0, -L.z1 + 1e-3, L.z1 - 1e-3))
     # 마이터는 몸통(옆판 안쪽)만 깎는다: 옆판의 O4 보스를 자르면 핀 구멍이 열린다
     body = body.cut(_palmar_wedge(o4, L.dip_miter_deg, "behind", zh=L.z1 - 1e-3))
-    body = body.fuse(_zcyl(o4, Rn, -zb, zb))  # 코 원통 (끝마디는 오목면으로 피함)
-    for c in ((0.0, 0.0), o4):
-        body = body.cut(_zcyl(c, L.r_pin, -L.z3o - 1, L.z3o + 1))
+    body = body.fuse(_zcyl(o4, Rn, -L.z1, L.z1))  # 코 원통 (옆판에 붙음. 끝마디는 오목면으로 피함)
+    body = body.cut(_hole((0.0, 0.0), L.r_press, L.z1 + p.pin_floor_mm, L.z1o + 1))  # 손가락 쪽 바닥을 남긴 막힌 구멍
+    body = body.cut(_hole(o4, L.r_press, L.z1, L.z1o + 1))  # 옆판 두 장에만 압입
+    body = body.cut(_zcyl(o4, L.r_run, -L.z1, L.z1))  # 코 안쪽은 헐겁게 (긴 압입은 넣는 힘이 너무 큼)
     return body.clean()
 
 
@@ -186,8 +230,8 @@ def distal_segment(design: ATypeDesign, cfg: ATypeConfig, L: Layout | None = Non
     body = body.cut(_zcyl((0.0, 0.0), L.nose_radius + L.joint_gap, -zc, zc))
     body = body.cut(_box(-50, 0.0, -50, 50, -zc, zc))
     body = body.cut(_palmar_wedge((0.0, 0.0), L.dip_miter_deg, "ahead", zh=zc))  # 귀(2층)는 남김
-    for c in ((0.0, 0.0), design.rocker_pin):
-        body = body.cut(_zcyl(c, L.r_pin, -L.z3o - 1, L.z3o + 1))
+    for c, r in (((0.0, 0.0), L.r_run), (design.rocker_pin, L.r_press)):
+        body = body.cut(_hole(c, r, L.z2, L.z2o + 1))
     return body.clean()
 
 
@@ -196,7 +240,7 @@ def coupler_link(design: ATypeDesign, cfg: ATypeConfig):
     cq = _cq()
     p = cfg.parts
     b, w = design.coupler_length, p.link_width_mm
-    r = p.pin_diameter_mm / 2
+    r = p.running_hole_mm / 2
     link = (
         cq.Workplane("XY")
         .center(b / 2, 0)
@@ -212,6 +256,53 @@ def coupler_link(design: ATypeDesign, cfg: ATypeConfig):
 
 def pin(r: float, z0: float, z1: float):
     return _zcyl((0.0, 0.0), r, z0, z1)
+
+
+def headed_pin(L: Layout, side: int):
+    """A·B 핀 (side = ±1): 2층 안쪽 면에서 커플러 밖까지 + 머리."""
+    if side > 0:
+        return pin(L.r_pin, L.z2, L.z_head).fuse(pin(L.r_head, L.z_head, L.z_max)).clean()
+    return pin(L.r_pin, -L.z_head, -L.z2).fuse(pin(L.r_head, -L.z_max, -L.z_head)).clean()
+
+
+FIT_COUPON_STEPS_MM = (-0.1, 0.0, 0.1, 0.2, 0.3, 0.4)  # 구멍 지름 − 핀 지름
+
+
+def fit_coupon(cfg: ATypeConfig):
+    """끼워맞춤 시편: 옆판과 같은 두께에 지름이 0.1 mm 씩 커지는 구멍. 모서리를 자른 쪽이 가장 작은 구멍.
+
+    핀이 뻑뻑하게 박히는 구멍 → pin_press_interference_mm = −(그 구멍의 값), 헐겁게 도는 구멍 → pin_running_clearance_mm.
+    """
+    d, t = cfg.parts.pin_diameter_mm, cfg.parts.plate_thickness_mm
+    pitch, w = d + 5.0, d + 7.0
+    n = len(FIT_COUPON_STEPS_MM)
+    body = _plate([(3.0, 0.0), (n * pitch, 0.0), (n * pitch, w), (0.0, w), (0.0, 3.0)], 0.0, t)
+    for i, s in enumerate(FIT_COUPON_STEPS_MM):
+        body = body.cut(_zcyl(((i + 0.5) * pitch, w / 2), (d + s) / 2, -1.0, t + 1.0))
+    return body
+
+
+@dataclass(frozen=True)
+class PinSpec:
+    name: str
+    kind: str
+    diameter_mm: float
+    length_mm: float  # 머리 핀은 머리 아래 길이
+    count: int
+    press_into: str
+    turns_in: str
+
+
+def pin_list(cfg: ATypeConfig, L: Layout) -> list[PinSpec]:
+    """조립에 필요한 금속 핀 (구매·절단용)."""
+    d, s = cfg.parts.pin_diameter_mm, cfg.parts.link_sides
+    head = f"머리 핀 (머리 φ{2 * L.r_head:g}×{L.z_max - L.z_head:g})"
+    return [
+        PinSpec("O2 (PIP)", "민 핀", d, L.z2o - L.z1 - cfg.parts.pin_floor_mm, 2, "중간 소켓 옆판", "근위 링 옆판"),
+        PinSpec("O4 (DIP)", "민 핀", d, 2 * L.z2o, 1, "중간 소켓 옆판 2장", "끝마디 귀"),
+        PinSpec("A", head, d, L.z_head - L.z2, s, "근위 링 옆판", "커플러"),
+        PinSpec("B", head, d, L.z_head - L.z2, s, "끝마디 귀", "커플러"),
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -260,16 +351,16 @@ def build_model(design: ATypeDesign, cfg: ATypeConfig) -> ATypeModel:
         parts["커플러 −z"] = (link.translate(_cq().Vector(0, 0, -L.z3o)), "C")
     r = L.r_pin
     pins = [
-        ("핀 O2 +z", pin(r, L.z1, L.z2o), "M"),
-        ("핀 O2 −z", pin(r, -L.z2o, -L.z1), "M"),
+        ("핀 O2 +z", pin(r, L.z1 + cfg.parts.pin_floor_mm, L.z2o), "M"),
+        ("핀 O2 −z", pin(r, -L.z2o, -L.z1 - cfg.parts.pin_floor_mm), "M"),
         ("핀 O4", pin(r, -L.z2o, L.z2o).translate(_cq().Vector(*design.dip_pivot, 0)), "M"),
-        ("핀 A +z", pin(r, L.z2, L.z3o).translate(_cq().Vector(*design.crank_pin, 0)), "P"),
-        ("핀 B +z", pin(r, L.z2, L.z3o).translate(_cq().Vector(*design.rocker_pin, 0)), "D"),
+        ("핀 A +z", headed_pin(L, 1).translate(_cq().Vector(*design.crank_pin, 0)), "P"),
+        ("핀 B +z", headed_pin(L, 1).translate(_cq().Vector(*design.rocker_pin, 0)), "D"),
     ]
     if cfg.parts.link_sides == 2:
         pins += [
-            ("핀 A −z", pin(r, -L.z3o, -L.z2).translate(_cq().Vector(*design.crank_pin, 0)), "P"),
-            ("핀 B −z", pin(r, -L.z3o, -L.z2).translate(_cq().Vector(*design.rocker_pin, 0)), "D"),
+            ("핀 A −z", headed_pin(L, -1).translate(_cq().Vector(*design.crank_pin, 0)), "P"),
+            ("핀 B −z", headed_pin(L, -1).translate(_cq().Vector(*design.rocker_pin, 0)), "D"),
         ]
     return ATypeModel(design, cfg, L, parts, pins)
 
@@ -327,6 +418,13 @@ INTERFERENCE_PAIRS = (
     ("중간 소켓", "커플러 +z"),
     ("끝마디", "커플러 +z"),
 )
+# 핀을 박는 부품: 압입이라 일부러 겹친다 → 간섭 검사에서 제외
+PRESS_HOST = {"핀 O2": "중간 소켓", "핀 O4": "중간 소켓", "핀 A": "근위 링", "핀 B": "끝마디"}
+
+
+def pin_pairs(model: ATypeModel) -> list[tuple[str, str]]:
+    """핀 ↔ 박히지 않는 부품 쌍."""
+    return [(p, k) for p, _, _ in model.pins for k in model.parts if PRESS_HOST[" ".join(p.split()[:2])] != k]
 
 
 @dataclass
@@ -336,16 +434,26 @@ class Interference:
     volume_mm3: float
 
 
-def interference_check(model: ATypeModel, pip_values=None, min_volume_mm3: float = 0.01) -> list[Interference]:
-    """여러 자세에서 부품끼리 겹치는 부피를 계산한다 (OCC 불리언). 핀과 구멍은 제외."""
+def _apart(a, b) -> bool:
+    """두 경계 상자가 떨어져 있으면 불리언을 건너뛴다."""
+    return (
+        a.xmax < b.xmin or b.xmax < a.xmin or a.ymax < b.ymin or b.ymax < a.ymin or a.zmax < b.zmin or b.zmax < a.zmin
+    )
+
+
+def interference_check(model: ATypeModel, pip_values=None, min_volume_mm3: float = 0.01, include_pins: bool = False
+) -> list[Interference]:
+    """여러 자세에서 부품끼리 겹치는 부피를 계산한다 (OCC 불리언). include_pins 면 핀 ↔ 박히지 않는 부품도 본다."""
     cfg = model.cfg
     if pip_values is None:
         pip_values = np.linspace(cfg.motion.pip_min_deg, cfg.motion.pip_max_deg, 6)
+    pairs = list(INTERFERENCE_PAIRS) + (pin_pairs(model) if include_pins else [])
     hits = []
     for pip in pip_values:
-        shapes = posed_shapes(model, float(pip))
-        for a, b in INTERFERENCE_PAIRS:
-            if a not in shapes or b not in shapes:
+        shapes = posed_shapes(model, float(pip), include_pins)
+        boxes = {k: s.BoundingBox() for k, s in shapes.items()}
+        for a, b in pairs:
+            if a not in shapes or b not in shapes or _apart(boxes[a], boxes[b]):
                 continue
             common = shapes[a].intersect(shapes[b])
             v = float(common.Volume()) if common is not None else 0.0
@@ -373,12 +481,16 @@ def export_parts(model: ATypeModel, folder, fmt: str = "stl", tolerance: float =
         "중간 소켓": "middle_socket",
         "끝마디": "distal_segment",
         "커플러 +z": "coupler",
+        "끼워맞춤 시편": "fit_coupon",
     }
     out = []
     for k, fname in names.items():
-        shp = model.parts[k][0]
         if k == "커플러 +z":
             shp = coupler_link(model.design, model.cfg)
+        elif k == "끼워맞춤 시편":
+            shp = fit_coupon(model.cfg)
+        else:
+            shp = model.parts[k][0]
         path = folder / f"{fname}.{fmt}"
         if fmt == "stl":
             cq.exporters.export(cq.Workplane().add(shp), str(path), tolerance=tolerance, angularTolerance=0.1)

@@ -22,14 +22,15 @@
 
 부품 강도 (해석식, 각 부품의 공칭 응력)
 -------------------------------------
-커플러 (한쪽당 P = |f_c| / link_sides, 폭 w, 두께 t, 구멍 d, 끝 반지름 e = w/2, 길이 L = b)
+커플러 (한쪽당 P = |f_c| / link_sides, 폭 w, 두께 t, 핀 d, 도는 구멍 d_h = d + 헐거움, 끝 반지름 e = w/2, 길이 L = b)
     축응력        σ = P / (w t)
-    구멍 순단면   σ_net = P / ((w − d) t)          (응력집중은 FEM 으로 확인)
+    구멍 순단면   σ_net = P / ((w − d_h) t)          (응력집중은 FEM 으로 확인)
     지압          σ_br = P / (d t)
-    전단 찢김     τ_so = P / (2 (e − d/2) t)
+    전단 찢김     τ_so = P / (2 (e − d_h/2) t)
     좌굴(압축일 때) P_cr = π² E I_min / L²,  I_min = min(w t³, t w³)/12  (양끝 핀, K = 1)
 핀 (스테인리스, 1면 전단 가정)   τ = 4P / (π d²)
-옆판·귀 구멍 (두께 t_p, 보스 반지름 e)   지압 P/(d t_p), 전단 찢김 P / (2 (e − d/2) t_p)
+옆판·귀 구멍 (두께 t_p, 보스 반지름 e)   지압 P/(d t_p), 전단 찢김 P / (2 (e − d_h/2) t_p)
+              (소켓 옆판 O2 는 막힌 구멍이라 두께 = t_p − pin_floor)
 소켓 옆판 외팔 (소켓 끝 → O4, 길이 l, 뿌리 판 높이 h)   σ = 6 P l / (t_p h²)
 끝마디 뿌리 굽힘 (속이 찬 타원 단면, 반높이 a, 반폭 c)
     M = F cos α · (D18 − x_s),   σ = M a / I,  I = π c a³ / 4   ⇒ σ = 4M / (π c a²)
@@ -203,6 +204,8 @@ def strength_checks(
     sides = p.link_sides
     d = p.pin_diameter_mm
     w, t, tp = p.link_width_mm, p.link_thickness_mm, p.plate_thickness_mm
+    dh = p.running_hole_mm  # 구멍 지름 (지압은 핀 지름 d, 남은 살은 구멍 지름 dh 로 계산)
+    t_o2 = tp - p.pin_floor_mm  # 소켓 옆판에 PIP 핀이 박힌 깊이
     e_link = w / 2.0
     e_boss = p.boss_radius_mm
     S, Ssh = mat.strength_mpa, 0.5 * mat.strength_mpa  # 출력물 전단 허용 ≈ 0.5 σ (트레스카)
@@ -218,9 +221,9 @@ def strength_checks(
         items.append(CheckItem(part, mode, formula, v, allow, at, unit))
 
     add("커플러", "축응력", "P/(w·t)", P_link / (w * t), S)
-    add("커플러", "구멍 순단면 인장", "P/((w−d)·t)", P_link / ((w - d) * t), S)
+    add("커플러", "구멍 순단면 인장", "P/((w−d_h)·t)", P_link / ((w - dh) * t), S)
     add("커플러", "구멍 지압", "P/(d·t)", P_link / (d * t), S)
-    add("커플러", "끝 전단 찢김", "P/(2(e−d/2)t)", P_link / (2 * (e_link - d / 2) * t), Ssh)
+    add("커플러", "끝 전단 찢김", "P/(2(e−d_h/2)t)", P_link / (2 * (e_link - dh / 2) * t), Ssh)
     comp = np.where(lf.coupler_force_n > 0, P_link, 0.0)
     if np.nanmax(comp) > 0:
         I_min = min(w * t**3, t * w**3) / 12.0
@@ -230,12 +233,12 @@ def strength_checks(
     add("핀 O4 DIP (스테인리스)", "전단", "4P/(πd²)", 4 * P_o4 / (np.pi * d**2), pin_tau)
     add("핀 O2 PIP (스테인리스)", "전단", "4P/(πd²)", 4 * P_o2 / (np.pi * d**2), pin_tau)
     add("근위 링 옆판 (A 구멍)", "지압", "P/(d·t_p)", P_link / (d * tp), S)
-    add("근위 링 옆판 (A 구멍)", "전단 찢김", "P/(2(e−d/2)t_p)", P_link / (2 * (e_boss - d / 2) * tp), Ssh)
+    add("근위 링 옆판 (A 구멍)", "전단 찢김", "P/(2(e−d_h/2)t_p)", P_link / (2 * (e_boss - dh / 2) * tp), Ssh)
     add("끝마디 귀 (B 구멍)", "지압", "P/(d·t_p)", P_link / (d * tp), S)
     add("끝마디 귀 (O4 구멍)", "지압", "P/(d·t_p)", P_o4 / (d * tp), S)
-    add("끝마디 귀 (O4 구멍)", "전단 찢김", "P/(2(e−d/2)t_p)", P_o4 / (2 * (e_boss - d / 2) * tp), Ssh)
+    add("끝마디 귀 (O4 구멍)", "전단 찢김", "P/(2(e−d_h/2)t_p)", P_o4 / (2 * (e_boss - dh / 2) * tp), Ssh)
     add("중간 소켓 옆판 (O4 구멍)", "지압", "P/(d·t_p)", P_o4 / (d * tp), S)
-    add("중간 소켓 옆판 (O2 구멍)", "지압", "P/(d·t_p)", P_o2 / (d * tp), S)
+    add("중간 소켓 옆판 (O2 구멍)", "지압", "P/(d·(t_p−바닥))", P_o2 / (d * t_o2), S)
     # 1층 옆판이 소켓 끝에서 O4 까지 외팔보로 뻗은 부분 (힘 방향과 무관하게 전부 굽힘으로 보는 보수적 가정)
     lay = layout(design, cfg)
     arm = max(float(design.dip_pivot[0]) - lay.socket_end, 0.0)
