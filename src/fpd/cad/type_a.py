@@ -151,11 +151,11 @@ def middle_socket(design: ATypeDesign, cfg: ATypeConfig, L: Layout | None = None
     if web_x1 > se:
         body = body.fuse(_box(se - 0.5, web_x1, -0.6 * Rn, 0.6 * Rn, -L.z1o, L.z1o))
     body = body.cut(_loft([(-1.0, *cav0), (0.0, *cav0), (f.stump_length + fit, *cav1)]))  # 잔존부 자리
-    body = body.cut(_box(-50, s0, -50, 50, -L.z1 + 1e-3, L.z1 - 1e-3))  # PIP 관절 자리
+    body = body.cut(_box(-50, s0, -50, 50, -L.z1, L.z1))  # PIP 관절 자리
     # 손바닥 쪽 정리: PIP 쪽은 소켓 테두리를 x < palm_trim 까지 열고, DIP 쪽은 마이터
-    body = body.cut(_box(-50, L.socket_start + 0.4 * f.stump_length, -50, 0.0, -L.z1 + 1e-3, L.z1 - 1e-3))
+    body = body.cut(_box(-50, L.socket_start + 0.4 * f.stump_length, -50, 0.0, -L.z1, L.z1))
     # 마이터는 몸통(옆판 안쪽)만 깎는다: 옆판의 O4 보스를 자르면 핀 구멍이 열린다
-    body = body.cut(_palmar_wedge(o4, L.dip_miter_deg, "behind", zh=L.z1 - 1e-3))
+    body = body.cut(_palmar_wedge(o4, L.dip_miter_deg, "behind", zh=L.z1))
     body = body.fuse(_zcyl(o4, Rn, -zb, zb))  # 코 원통 (끝마디는 오목면으로 피함)
     for c in ((0.0, 0.0), o4):
         body = body.cut(_zcyl(c, L.r_pin, -L.z3o - 1, L.z3o + 1))

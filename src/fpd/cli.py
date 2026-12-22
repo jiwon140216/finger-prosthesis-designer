@@ -230,7 +230,7 @@ def build_parser() -> argparse.ArgumentParser:
     pa.add_argument("--no-plots", action="store_true", help="그래프 생략")
     pa.add_argument("--no-anim", action="store_true", help="GIF 애니메이션 생략")
     pa.add_argument("--cad", action="store_true", help="3D 모델(STL·STEP)과 부품 간섭 검사 (CadQuery 필요)")
-    pa.add_argument("--fem", action="store_true", help="커플러·끝마디 FEM (Gmsh·scikit-fem 필요, 수 분 걸림. --cad 포함)")
+    pa.add_argument("--fem", action="store_true", help="부품 4개(커플러·끝마디·근위 링·중간 소켓) FEM (Gmsh·scikit-fem 필요, 수 분 걸림. --cad 포함)")
     pa.set_defaults(func=cmd_a_type)
 
     ps = sub.add_parser("selftest", help="설치·실행파일 자체 시험 (설계→강도→3D→FEM 을 작게 한 번)")

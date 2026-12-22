@@ -130,13 +130,13 @@ def measure(
             put(f"{t}/안전계수 {it.part} · {it.mode}", it.safety_factor)
 
     if fem:
-        from .fem.parts import coupler_fem, distal_fem, mesh_coupler, mesh_distal
+        from .fem.parts import FEM_PARTS
 
         h, h_hole = fem_mesh
         cfg_m = dataclasses.replace(
             cfg, analysis=dataclasses.replace(cfg.analysis, fem_mesh_size_mm=float(h), fem_hole_mesh_size_mm=float(h_hole))
         )
-        for part, mesh_fn, fem_fn in (("커플러", mesh_coupler, coupler_fem), ("끝마디", mesh_distal, distal_fem)):
+        for part, (mesh_fn, fem_fn, _) in FEM_PARTS.items():
             say(f"FEM {part}: 메쉬 만드는 중...")
             mesh = mesh_fn(design, cfg_m)
             for lc in LOAD_CASES:

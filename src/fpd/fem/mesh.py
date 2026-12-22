@@ -33,6 +33,7 @@ class Refinement:
     center: tuple[float, float]
     radius: float
     size: float
+    z_range: tuple[float, float] | None = None  # None 이면 z 전체, 아니면 이 구간만
 
 
 def mesh_occ_shape(shape, size: float, refinements: tuple[Refinement, ...] = (), min_size: float | None = None) -> TetMesh:
@@ -62,10 +63,11 @@ def mesh_occ_shape(shape, size: float, refinements: tuple[Refinement, ...] = (),
                     gmsh.model.mesh.field.setNumber(t, "Radius", r.radius)
                     gmsh.model.mesh.field.setNumber(t, "XCenter", r.center[0])
                     gmsh.model.mesh.field.setNumber(t, "YCenter", r.center[1])
-                    gmsh.model.mesh.field.setNumber(t, "ZCenter", 0.0)
+                    z0, z1 = r.z_range or (-1000.0, 1000.0)
+                    gmsh.model.mesh.field.setNumber(t, "ZCenter", 0.5 * (z0 + z1))
                     gmsh.model.mesh.field.setNumber(t, "XAxis", 0.0)
                     gmsh.model.mesh.field.setNumber(t, "YAxis", 0.0)
-                    gmsh.model.mesh.field.setNumber(t, "ZAxis", 1000.0)
+                    gmsh.model.mesh.field.setNumber(t, "ZAxis", 0.5 * (z1 - z0))  # 축 벡터 = 반길이
                     gmsh.model.mesh.field.setNumber(t, "VIn", r.size)
                     gmsh.model.mesh.field.setNumber(t, "VOut", size)
                     fields_.append(t)

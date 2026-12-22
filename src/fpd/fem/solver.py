@@ -6,6 +6,7 @@
 경계조건
     고정: 지정한 경계면의 모든 자유도 = 0 (핀 구멍을 핀이 잡아 준다고 보는 단순화 → 구멍 가장자리 응력이 약간 과대)
     균일 하중: 면적으로 나눈 일정한 표면력
+    압력: 면마다 정해 준 압력 (손가락 접촉)
     지압(핀 하중): 구멍 면에 cos 분포 압력 p = p0·max(0, −n·e) (핀이 미는 쪽 반원만). 합력이 정확히 F 가 되게 p0 를 맞춘다.
 
 응력은 각 요소 꼭짓점에서 계산(P2 의 기울기는 요소 안에서 1차)하고, 표시용으로는 절점 평균을 쓴다.
@@ -30,9 +31,10 @@ def lame(E: float, nu: float) -> tuple[float, float]:
 class SurfaceLoad:
     facets: np.ndarray  # 경계 면 번호
     force: np.ndarray  # (3,) 합력 [N]
-    kind: str = "uniform"  # "uniform" | "bearing"
+    kind: str = "uniform"  # "uniform" | "bearing" | "pressure"
     center: tuple[float, float] = (0.0, 0.0)  # bearing: 구멍 축 (z 방향) 위치
     name: str = ""
+    pressure: np.ndarray | None = None  # pressure: 면마다의 압력 [MPa] (force 는 그 합력)
 
 
 @dataclass
@@ -91,6 +93,8 @@ class LinearElasticModel:
         self.element = ElementVector(ElementTetP2())
         self.basis = Basis(self.mesh, self.element, intorder=2)
         self._K = None
+        self._M = None
+        self._pmg: tuple | None = None  # (I, 전처리기): 같은 구속이면 하중만 바꿔 다시 쓴다
 
     # --- 경계 선택 -------------------------------------------------------
     def boundary_facets(self, predicate) -> np.ndarray:
@@ -155,6 +159,15 @@ class LinearElasticModel:
                 if along <= 0:
                     raise ValueError(f"지압 하중 '{ld.name}': 하중 방향에 닿는 구멍 면이 없습니다")
                 vec *= np.linalg.norm(F) / along
+            elif ld.kind == "pressure":
+                p_facet = np.asarray(ld.pressure, dtype=float)[:, None]  # (면, 적분점) 으로 퍼진다
+
+                @LinearForm
+                def form(v, w, p=p_facet):
+                    n = w.n
+                    return -p * (n[0] * v[0] + n[1] * v[1] + n[2] * v[2])
+
+                vec = form.assemble(fb)
             else:
                 raise ValueError(ld.kind)
             f_total += vec
@@ -184,25 +197,34 @@ class LinearElasticModel:
         Phi[idx[0], 5], Phi[idx[1], 5] = -X[0][1], X[1][0]  # 회전 z: (−y, x, 0)
         return Phi
 
+    def _load_size(self, ld: SurfaceLoad) -> float:
+        """하중 크기 [N]. 압력은 서로 상쇄될 수 있어 합력 대신 ∫p dA 를 쓴다."""
+        if ld.kind != "pressure":
+            return float(np.linalg.norm(ld.force))
+        p = self.mesh.p[:, self.mesh.facets[:, ld.facets]]
+        area = 0.5 * np.linalg.norm(np.cross((p[:, 1] - p[:, 0]).T, (p[:, 2] - p[:, 0]).T), axis=1)
+        return float(np.abs(ld.pressure) @ area)
+
     def _inertia_relief(self, f: np.ndarray, loads) -> tuple[np.ndarray, float]:
         """하중의 남은 합력·합모멘트를 강체 가속도에 해당하는 체적력으로 상쇄한다 (관성 경감).
 
         이산화 오차로 남은 아주 작은 불평형이 3-2-1 구속점에 집중력으로 걸려 가짜 응력 집중을
         만들지 않게 한다. 보정량(불평형 / 하중 크기)을 결과에 남기며, 크면 하중 설정이 틀린 것이다.
         """
-        from skfem import BilinearForm
+        if self._M is None:
+            from skfem import BilinearForm
 
-        @BilinearForm
-        def mass(u, v, w):
-            return u[0] * v[0] + u[1] * v[1] + u[2] * v[2]
+            @BilinearForm
+            def mass(u, v, w):
+                return u[0] * v[0] + u[1] * v[1] + u[2] * v[2]
 
+            self._M = mass.assemble(self.basis)
         Phi = self.rigid_modes()
-        M = mass.assemble(self.basis)
-        MPhi = M @ Phi
+        MPhi = self._M @ Phi
         r = Phi.T @ f
         c = np.linalg.solve(Phi.T @ MPhi, r)
         f2 = f - MPhi @ c
-        mag = sum(np.linalg.norm(ld.force) for ld in loads)
+        mag = sum(self._load_size(ld) for ld in loads)
         # 힘 불평형 / 하중 크기,  모멘트 불평형 / (하중 크기 × 부품 대표 길이). 둘 중 큰 값
         p = self.mesh.p
         length = float(np.linalg.norm(p.max(axis=1) - p.min(axis=1)))
@@ -254,11 +276,14 @@ class LinearElasticModel:
         Kc, fc, x, I = condense(K, f, D=D)
         n = Kc.shape[0]
         if solver == "auto":
-            solver = "direct" if n <= 25_000 else "amg"
+            coarse = 3 * self.mesh.p.shape[1]
+            solver = "direct" if n <= 25_000 else "pmg" if coarse <= 100_000 else "amg"
         if solver == "direct":
             from scipy.sparse.linalg import spsolve
 
             uI = spsolve(Kc.tocsc(), fc)
+        elif solver == "pmg":
+            uI = self._solve_pmg(Kc, fc, I)
         else:
             uI = self._solve_amg(Kc, fc, I)
         u = x.copy()
@@ -266,7 +291,7 @@ class LinearElasticModel:
         r = K @ u - f
         reaction = self._component_sum(np.where(np.isin(np.arange(len(u)), D), r, 0.0))
         res = self._postprocess(u)
-        load_mag = float(sum(np.linalg.norm(ld.force) for ld in loads))
+        load_mag = float(sum(self._load_size(ld) for ld in loads))
         return FEMResult(
             points=self.tetmesh.points,
             tets=self.tetmesh.tets,
@@ -283,6 +308,48 @@ class LinearElasticModel:
             free_body=free_body,
             load_imbalance=imbalance,
         )
+
+    def _solve_pmg(self, Kc, fc, I):
+        """2단 p-다중격자 + CG: P2 를 대칭 가우스-자이델로 다듬고, 같은 메쉬의 P1 문제를 직접법으로 푼다.
+
+        얇은 판이 많은 부품(링·소켓)에서 대수 다중격자보다 반복이 훨씬 적다. 메쉬가 커서 P1 직접법이
+        부담되면 _solve_amg 를 쓴다."""
+        from scipy.sparse.linalg import cg
+
+        if self._pmg is None or not np.array_equal(self._pmg[0], I):
+            self._pmg = (I, *self._pmg_preconditioner(Kc, I))
+        _, A, M = self._pmg
+        u, info = cg(A, fc, M=M, rtol=1e-8, maxiter=1000)
+        if info != 0:
+            raise RuntimeError(f"반복 해법이 수렴하지 않았습니다 (info={info})")
+        return u
+
+    def _pmg_preconditioner(self, Kc, I):
+        from pyamg.relaxation.relaxation import gauss_seidel
+        from scipy.sparse import coo_matrix
+        from scipy.sparse.linalg import LinearOperator, splu
+
+        nd, ed, edges = self.basis.nodal_dofs, self.basis.edge_dofs, self.mesh.edges
+        nv = nd.shape[1]
+        rows, cols, vals = [], [], []
+        for k in range(3):  # 꼭짓점은 그대로, 변 중점은 양끝 평균
+            rows += [nd[k], ed[k], ed[k]]
+            cols += [np.arange(nv) + k * nv, edges[0] + k * nv, edges[1] + k * nv]
+            vals += [np.ones(nv), np.full(edges.shape[1], 0.5), np.full(edges.shape[1], 0.5)]
+        P = coo_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(self.basis.N, 3 * nv)).tocsr()
+        free = np.isin(nd.ravel(), I)  # 구속된 꼭짓점 자유도는 거친 문제에서도 뺀다
+        P = P[I][:, np.flatnonzero(free)]
+        A = Kc.tocsr()
+        lu = splu((P.T @ A @ P).tocsc(), permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.0, options={"SymmetricMode": True})
+
+        def cycle(r):
+            z = np.zeros_like(r)
+            gauss_seidel(A, z, r, sweep="forward")
+            z += P @ lu.solve(P.T @ (r - A @ z))
+            gauss_seidel(A, z, r, sweep="backward")
+            return z
+
+        return A, LinearOperator(A.shape, matvec=cycle, dtype=float)
 
     def _solve_amg(self, Kc, fc, I):
         import pyamg
