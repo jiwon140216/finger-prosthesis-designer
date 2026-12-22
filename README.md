@@ -24,7 +24,8 @@ Before the main window uses VTK, a child process probes the 3D path; on machines
 
 ## Status and limitations
 
-- The 3D parts are a **concept model**: print tolerances, supports and pin retention are not included.
+- The 3D parts are for **trial prints, not for wearing**: finger sizes are defaults, pin fits are assumed values (print `fit_coupon` first), press-fit holding force is untested, and supports are not included.
+- With the example dimensions, no parts overlap over PIP 0–100° (checked every 2.5°).
 - FEM uses a linear isotropic material and does not model FDM layer-to-layer strength; the proximal ring and middle socket are checked analytically only.
 - ANSYS cross-validation is still to do, and type B (MCP-driven) is planned.
 - Gmsh is **GPL**, so redistributing the executable has to follow GPL terms; Mesa is MIT.
@@ -250,6 +251,6 @@ set FPD_ONEFILE=1
 .venv\Scripts\python -m PyInstaller packaging\fpd.spec
 ```
 
-macOS 빌드는 하지 않습니다. 용량이 큽니다 (압축 전 약 1.5~2 GB: OpenCascade·VTK·Qt·Gmsh 포함).
+용량이 큽니다 (압축 전 약 1.5~2 GB: OpenCascade·VTK·Qt·Gmsh 포함).
 라이선스 주의: Gmsh 는 GPL 이라 실행파일을 외부에 배포할 때 GPL 조건을 따라야 합니다 (팀 내부·과제 제출용은 문제 없음).
-그 대비로 지금부터 경로는 `pathlib`, 설정 템플릿은 코드에 내장, matplotlib 은 그릴 때만 불러오고, 한글·공백 경로를 테스트합니다.
+macOS 빌드는 하지 않습니다. 나중을 대비해 경로는 `pathlib`, 설정 템플릿은 코드에 내장, matplotlib 은 그릴 때만 불러오고, 한글·공백 경로를 테스트합니다.
