@@ -237,6 +237,13 @@ class LinearElasticModel:
             )
         return f2, imbalance
 
+    def _remove_rigid_motion(self, u: np.ndarray) -> np.ndarray:
+        """자유물체의 변위는 강체 운동만큼 정해지지 않고 3-2-1 구속점 위치에 따라 달라진다.
+        질량 가중 평균 이동·회전을 빼서 메쉬 번호와 무관한 '변형' 변위로 만든다 (응력은 그대로)."""
+        Phi = self.rigid_modes()
+        MPhi = self._M @ Phi
+        return u - Phi @ np.linalg.solve(Phi.T @ MPhi, MPhi.T @ u)
+
     def _three_two_one(self) -> np.ndarray:
         """강체 운동만 막는 최소 구속 (3-2-1). 하중이 스스로 평형이면 반력은 0 에 가깝다."""
         p = self.mesh.p
@@ -290,6 +297,8 @@ class LinearElasticModel:
         u[I] = uI
         r = K @ u - f
         reaction = self._component_sum(np.where(np.isin(np.arange(len(u)), D), r, 0.0))
+        if free_body:
+            u = self._remove_rigid_motion(u)
         res = self._postprocess(u)
         load_mag = float(sum(self._load_size(ld) for ld in loads))
         return FEMResult(

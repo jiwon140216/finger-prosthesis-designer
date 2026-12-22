@@ -82,6 +82,22 @@ def test_pressure_load_matches_lame_cylinder():
     assert r.von_mises[sel].mean() == pytest.approx(expected, rel=0.03)
 
 
+def test_free_body_displacement_does_not_depend_on_support_points(monkeypatch):
+    """구속점은 메쉬 번호(OS 마다 다름)에 따라 바뀐다. 변위와 응력은 그래도 같아야 한다 (Windows 기준값 비교 실패의 회귀 시험)."""
+    shape = cq.Workplane("XY").box(20, 6, 2).faces(">Z").workplane().hole(2.0).val()
+    mdl = LinearElasticModel(mesh_occ_shape(shape, 1.5), 2300.0, 0.35)
+    f = np.array([40.0, 0.0, 0.0])
+    ends = [SurfaceLoad(mdl.boundary_facets(lambda x, s=s: np.isclose(x[0], 10.0 * s)), s * f) for s in (1, -1)]
+    a = mdl.solve(None, ends, free_body=True)
+    nd = mdl.basis.nodal_dofs
+    near = lambda q: int(np.argmin(np.linalg.norm(mdl.mesh.p.T - q, axis=1)))  # noqa: E731
+    i, j, k = near([-3, -3, -1]), near([3, -3, 1]), near([0, 3, -1])
+    monkeypatch.setattr(mdl, "_three_two_one", lambda: np.array([*nd[:, i], *nd[1:, j], nd[2, k]]))
+    b = mdl.solve(None, ends, free_body=True)
+    np.testing.assert_allclose(b.displacement, a.displacement, atol=1e-6 * a.max_displacement)
+    assert b.max_von_mises == pytest.approx(a.max_von_mises, rel=1e-6)
+
+
 def test_socket_has_no_sliver_faces():
     """옆판 안쪽 면에 1 µm 단차가 있으면 찌그러진 요소가 생겨 풀이가 느려진다 (회귀 시험)."""
     s = middle_socket(D, CFG)
